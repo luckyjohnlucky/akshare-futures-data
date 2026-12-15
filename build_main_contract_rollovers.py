@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Reconstruct daily real-contract mappings for the nine Sina continuous series.
+
+The script matches each existing continuous daily bar against the daily bars of
+all possible delivery-month contracts from the same Sina/AKShare source. It does
+not infer a contract from open-interest rank. A date is confirmed only when one
+and only one real contract matches all six available fields exactly.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import logging
+import math
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+OUTPUT_DIR = ROOT / "output"
+OBSERVATIONS_PATH = OUTPUT_DIR / "main_contract_observations.csv"
+ROLLOVERS_PATH = OUTPUT_DIR / "main_contract_rollovers.csv"
+MANIFEST_PATH = OUTPUT_DIR / "main_contract_mapping_manifest.json"
+
+# Prefix and exchange determine the real exchange contract-code format.
+PRODUCTS = {
+    "V0": ("V", "DCE"),
+    "PP0": ("PP", "DCE"),
+    "L0": ("L", "DCE"),
+    "TA0": ("TA", "CZCE"),
+    "MA0": ("MA", "CZCE"),
+    "SA0": ("SA", "CZCE"),
+    "FG0": ("FG", "CZCE"),
+    "RB0": ("RB", "SHFE"),
+    "HC0": ("HC", "SHFE"),
+}
+
+MATCH_FIELDS = ("open", "high", "low", "close", "volume", "open_interest")
+CONTRACT_FIELDS = ("open", "high", "low", "close", "volume", "hold")
+OBSERVATION_FIELDS = (
+    "trade_date", "symbol", "main_contract", "mapping_status",
+    "matched_contract_count", "matched_contracts", "matched_fields",
+    "candidate_count", "successful_candidate_count", "failed_candidate_count",
+    "source", "notes",
+)
+ROLLOVER_FIELDS = (
+    "symbol", "previous_contract", "new_contract", "rollover_trade_date",
+    "rollover_status", "lower_bound_trade_date", "upper_bound_trade_date",
+    "unknown_observation_days", "detection_method", "source",
+)
+SOURCE = "AKShare futures_zh_daily_sina; exact match to existing Sina continuous daily bars"
+LOGGER = logging.getLogger("main_contract_mapping")
+
+
+def normalize_date(value: Any) -> str:
+    parsed = pd.to_datetime(value, errors="coerce")
+    if pd.isna(parsed):
+        raise ValueError(f"无效交易日期：{value!r}")
+    return parsed.strftime("%Y-%m-%d")
+
+
+def decimal_value(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        if pd.isna(value):
+            return None
+        result = Decimal(str(value).strip())
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not result.is_finite():
+        return None
+    return result
+
+
+def candidate_contract_codes(prefix: str, exchange: str, start_year: int, end_year: int) -> list[str]:
+    """Enumerate all monthly delivery codes, including expired contracts."""
+    if start_year > end_year:
+        raise ValueError("start_year must not exceed end_year")
+    codes: set[str] = set()
+    for year in range(start_year, end_year + 1):
+        for month in range(1, 13):
+            if exchange == "CZCE":
+                # Zhengzhou uses one year digit plus two delivery-month digits.
+                code = f"{prefix}{year % 10}{month:02d}"
+            elif exchange in {"DCE", "SHFE"}:
+                code = f"{prefix}{year % 100:02d}{month:02d}"
+            else:
+                raise ValueError(f"Unsupported exchange: {exchange}")
+            codes.add(code)
+    return sorted(codes)
+
+
+def load_continuous_bars(path: Path, symbol: str) -> list[dict[str, Any]]:
+    required = {
+        "symbol", "trading_date", "open", "high", "low", "close",
+        "volume", "open_interest", "quality_status",
+    }
+    if not path.is_file():
+        raise FileNotFoundError(f"缺少主连日线文件：{path}")
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"{path.name} 缺少字段：{sorted(missing)}")
+        rows = list(reader)
+    if not rows:
+        raise ValueError(f"{path.name} 没有日线记录")
+
+    normalized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row["symbol"].strip().upper() != symbol:
+            raise ValueError(f"{path.name} 出现错误 symbol：{row['symbol']!r}")
+        trade_date = normalize_date(row["trading_date"])
+        if trade_date in seen:
+            raise ValueError(f"{path.name} 存在重复交易日：{trade_date}")
+        seen.add(trade_date)
+        normalized.append({**row, "trade_date": trade_date})
+    normalized.sort(key=lambda item: item["trade_date"])
+    return normalized
+
+
+def _is_invalid_contract_error(exc: Exception) -> bool:
+    # AKShare raises InvalidParameterError when Sina returns no valid series for
+    # an unlisted month code. Such generated candidates are expected not-found.
+    return type(exc).__name__ == "InvalidParameterError"
+
+
+def fetch_one_contract(
+    code: str,
+    ak_module: Any,
+    retries: int = 3,
+    retry_delay: float = 0.5,
+) -> tuple[str, str, pd.DataFrame | None, str | None]:
+    """Return (code, status, frame, error); never hide transient source failures."""
+    for attempt in range(1, retries + 1):
+        try:
+            frame = ak_module.futures_zh_daily_sina(symbol=code)
+            if frame is None or frame.empty:
+                return code, "not_found", None, None
+            missing = set(("date", *CONTRACT_FIELDS)) - set(frame.columns)
+            if missing:
+                return code, "failed", None, f"missing columns: {sorted(missing)}"
+            dates = frame["date"].map(normalize_date)
+            if dates.duplicated().any():
+                return code, "failed", None, "duplicate dates in contract history"
+            copy = frame.copy()
+            copy["trade_date"] = dates
+            return code, "success", copy, None
+        except Exception as exc:
+            if _is_invalid_contract_error(exc):
+                return code, "not_found", None, None
+            if attempt < retries:
+                time.sleep(retry_delay * attempt)
+            else:
+                return code, "failed", None, f"{type(exc).__name__}: {exc}"
+    return code, "failed", None, "retry loop exhausted"
+
+
+def _bar_values(row: dict[str, Any], fields: tuple[str, ...]) -> tuple[Decimal, ...] | None:
+    values = tuple(decimal_value(row.get(field)) for field in fields)
+    if any(value is None for value in values):
+        return None
+    return values  # type: ignore[return-value]
+
+
+def _contract_bar_values(row: Any) -> tuple[Decimal, ...] | None:
+    values = tuple(decimal_value(row.get(field)) for field in CONTRACT_FIELDS)
+    if any(value is None for value in values):
+        return None
+    return values  # type: ignore[return-value]
+
+
+def build_daily_observations(
+    symbol: str,
+    continuous_rows: list[dict[str, Any]],
+    contract_histories: dict[str, pd.DataFrame],
+    candidate_count: int,
+    failed_contracts: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    failed = sorted(failed_contracts or [])
+    successful_count = len(contract_histories)
+    by_date: dict[str, list[str]] = {}
+    for code, frame in contract_histories.items():
+        for _, row in frame.iterrows():
+            day = row["trade_date"]
+            if day not in {item["trade_date"] for item in continuous_rows}:
+                continue
+            values = _contract_bar_values(row)
+            if values is None:
+                continue
+            by_date.setdefault(day, []).append(code)
+
+    output = []
+    for row in continuous_rows:
+        day = row["trade_date"]
+        base = {
+            "trade_date": day,
+            "symbol": symbol,
+            "main_contract": "",
+            "mapping_status": "",
+            "matched_contract_count": 0,
+            "matched_contracts": "",
+            "matched_fields": "|".join(MATCH_FIELDS),
+            "candidate_count": candidate_count,
+            "successful_candidate_count": successful_count,
+            "failed_candidate_count": len(failed),
+            "source": SOURCE,
+            "notes": "",
+        }
+        if row.get("quality_status", "").strip().lower() != "valid":
+            base["mapping_status"] = "invalid_continuous_bar"
+            base["notes"] = "主连日线质量状态不是 valid"
+            output.append(base)
+            continue
+        expected = _bar_values(row, MATCH_FIELDS)
+        if expected is None:
+            base["mapping_status"] = "insufficient_continuous_data"
+            base["notes"] = "主连日线六个匹配字段存在缺失或非数值"
+            output.append(base)
+            continue
+
+        matched = sorted(set(by_date.get(day, [])))
+        # Verify each date against the continuous bar, not merely the presence
+        # of a contract row on that date.
+        exact_matches: list[str] = []
+        for code in matched:
+            frame = contract_histories[code]
+            day_rows = frame[frame["trade_date"] == day]
+            if len(day_rows) != 1:
+                continue
+            values = _contract_bar_values(day_rows.iloc[0])
+            if values == expected:
+                exact_matches.append(code)
+
+        base["matched_contract_count"] = len(exact_matches)
+        base["matched_contracts"] = "|".join(exact_matches)
+        if failed:
+            base["mapping_status"] = "incomplete_source"
+            base["notes"] = "至少一个候选合约请求失败；不能证明匹配结果唯一"
+        elif len(exact_matches) == 1:
+            base["mapping_status"] = "confirmed"
+            base["main_contract"] = exact_matches[0]
+            base["notes"] = "六个日线字段与唯一真实合约完全匹配"
+        elif len(exact_matches) > 1:
+            base["mapping_status"] = "ambiguous"
+            base["notes"] = "多个真实合约具有相同的六字段日线值"
+        else:
+            base["mapping_status"] = "unmatched"
+            base["notes"] = "候选合约中没有找到六字段完全匹配项"
+        output.append(base)
+    return output
+
+
+def derive_rollover_events(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in observations:
+        grouped.setdefault(row["symbol"], []).append(row)
+
+    events: list[dict[str, Any]] = []
+    for symbol, rows in grouped.items():
+        rows.sort(key=lambda item: item["trade_date"])
+        previous_confirmed: dict[str, Any] | None = None
+        previous_index = -1
+        for index, row in enumerate(rows):
+            if row["mapping_status"] != "confirmed" or not row["main_contract"]:
+                continue
+            if previous_confirmed is not None and row["main_contract"] != previous_confirmed["main_contract"]:
+                unknown_days = index - previous_index - 1
+                is_exact = unknown_days == 0
+                events.append({
+                    "symbol": symbol,
+                    "previous_contract": previous_confirmed["main_contract"],
+                    "new_contract": row["main_contract"],
+                    "rollover_trade_date": row["trade_date"] if is_exact else "",
+                    "rollover_status": "confirmed" if is_exact else "bounded",
+                    "lower_bound_trade_date": previous_confirmed["trade_date"],
+                    "upper_bound_trade_date": row["trade_date"],
+                    "unknown_observation_days": unknown_days,
+                    "detection_method": "exact_daily_bar_match",
+                    "source": SOURCE,
+                })
+            previous_confirmed = row
+            previous_index = index
+    events.sort(key=lambda item: (item["symbol"], item["upper_bound_trade_date"]))
+    return events
+
+
+def _write_csv_atomic(path: Path, fields: tuple[str, ...], rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    with temp.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    temp.replace(path)
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def build_all(
+    output_dir: Path = OUTPUT_DIR,
+    workers: int = 4,
+    retries: int = 3,
+    ak_module: Any | None = None,
+) -> dict[str, Any]:
+    if workers < 1 or retries < 1:
+        raise ValueError("workers and retries must be positive")
+    if ak_module is None:
+        import akshare as ak_module
+
+    all_observations: list[dict[str, Any]] = []
+    all_events: list[dict[str, Any]] = []
+    manifest: dict[str, Any] = {
+        "schema_version": 1,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "method": "exact match of six daily fields between continuous and real-contract bars",
+        "source": SOURCE,
+        "products": {},
+    }
+    all_failures: list[str] = []
+
+    for symbol, (prefix, exchange) in PRODUCTS.items():
+        continuous_path = output_dir / f"{symbol}_daily_bars.csv"
+        continuous_rows = load_continuous_bars(continuous_path, symbol)
+        years = [date.fromisoformat(row["trade_date"]).year for row in continuous_rows]
+        start_year = max(2000, min(years) - 1)
+        end_year = max(years) + 1
+        candidates = candidate_contract_codes(prefix, exchange, start_year, end_year)
+
+        histories: dict[str, pd.DataFrame] = {}
+        not_found: list[str] = []
+        failures: list[str] = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(fetch_one_contract, code, ak_module, retries): code
+                for code in candidates
+            }
+            for future in as_completed(futures):
+                code, status, frame, error = future.result()
+                if status == "success" and frame is not None:
+                    histories[code] = frame
+                elif status == "not_found":
+                    not_found.append(code)
+                else:
+                    failures.append(code)
+                    LOGGER.error("%s %s fetch failed: %s", symbol, code, error)
+
+        all_failures.extend(f"{symbol}:{code}" for code in failures)
+        observations = build_daily_observations(
+            symbol, continuous_rows, histories, len(candidates), failures
+        )
+        events = derive_rollover_events(observations)
+        all_observations.extend(observations)
+        all_events.extend(events)
+        manifest["products"][symbol] = {
+            "exchange": exchange,
+            "continuous_rows": len(continuous_rows),
+            "candidate_contracts": len(candidates),
+            "successful_contracts": len(histories),
+            "not_found_contracts": len(not_found),
+            "failed_contracts": sorted(failures),
+            "confirmed_days": sum(row["mapping_status"] == "confirmed" for row in observations),
+            "ambiguous_days": sum(row["mapping_status"] == "ambiguous" for row in observations),
+            "unmatched_days": sum(row["mapping_status"] == "unmatched" for row in observations),
+            "incomplete_source_days": sum(row["mapping_status"] == "incomplete_source" for row in observations),
+            "rollover_events": len(events),
+        }
+
+    manifest["failed_candidate_requests"] = len(all_failures)
+    manifest["complete"] = not all_failures
+    manifest["failure_examples"] = all_failures[:100]
+
+    # Persist the manifest even on source failures for diagnosis. Do not replace
+    # valid observation/event files unless every generated candidate request
+    # completed successfully.
+    _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
+    if all_failures:
+        raise RuntimeError(
+            f"历史合约数据源有 {len(all_failures)} 个候选请求失败；"
+            "已保存诊断 manifest，未覆盖已有观察表和换月事件表"
+        )
+
+    _write_csv_atomic(output_dir / OBSERVATIONS_PATH.name, OBSERVATION_FIELDS, all_observations)
+    _write_csv_atomic(output_dir / ROLLOVERS_PATH.name, ROLLOVER_FIELDS, all_events)
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workers", type=int, default=4, help="并发请求数（默认 4）")
+    parser.add_argument("--retries", type=int, default=3, help="每个候选合约最大尝试次数（默认 3）")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    result = build_all(workers=args.workers, retries=args.retries)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
