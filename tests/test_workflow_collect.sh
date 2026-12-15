@@ -78,7 +78,7 @@ test_scenario_2() {
     if [ $file_count -gt 0 ]; then
         for file in "${FILES[@]}"; do
             if contains "$file" "H11061_daily_bars.csv"; then
-                ((has_legacy++))
+                ((has_legacy += 1))
             fi
         done
     fi
@@ -166,9 +166,9 @@ test_scenario_5() {
     
     for file in "${FILES[@]}"; do
         if contains "$file" "H11061_daily_bars.csv"; then
-            ((has_daily++))
+            ((has_daily += 1))
         elif contains "$file" "H11061_index_daily.csv"; then
-            ((has_index++))
+            ((has_index += 1))
         fi
     done
     
@@ -205,11 +205,11 @@ test_scenario_6() {
     
     for file in "${FILES[@]}"; do
         if contains "$file" "H11061_daily_bars.csv"; then
-            ((has_daily++))
+            ((has_daily += 1))
         elif contains "$file" "H11061_index_daily.csv"; then
-            ((has_index++))
+            ((has_index += 1))
         elif contains "$file" "H11061_minute_bars.csv"; then
-            ((has_minute++))
+            ((has_minute += 1))
         fi
     done
     
@@ -303,35 +303,35 @@ main() {
     local total_count=8
     
     if test_scenario_1; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_2; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_3; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_4; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_5; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_6; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_7; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_8; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     echo
