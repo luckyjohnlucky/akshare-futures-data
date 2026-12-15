@@ -378,8 +378,12 @@ def build_all(
             "not_found_contracts": len(not_found),
             "failed_contracts": sorted(failures),
             "confirmed_days": confirmed_days,
+            "confirmed_coverage_ratio": round(confirmed_days / len(continuous_rows), 6),
+            "mapping_coverage_complete": confirmed_days == len(continuous_rows),
             "ambiguous_days": sum(row["mapping_status"] == "ambiguous" for row in observations),
             "unmatched_days": sum(row["mapping_status"] == "unmatched" for row in observations),
+            "invalid_continuous_days": sum(row["mapping_status"] == "invalid_continuous_bar" for row in observations),
+            "insufficient_continuous_days": sum(row["mapping_status"] == "insufficient_continuous_data" for row in observations),
             "incomplete_source_days": sum(row["mapping_status"] == "incomplete_source" for row in observations),
             "rollover_events": len(events),
         }
@@ -390,7 +394,15 @@ def build_all(
     ]
     manifest["failed_candidate_requests"] = len(all_failures)
     manifest["products_without_confirmed_mappings"] = products_without_confirmed_mappings
-    manifest["complete"] = not all_failures and not products_without_confirmed_mappings
+    manifest["source_requests_complete"] = not all_failures
+    manifest["every_product_has_confirmed_mapping"] = not products_without_confirmed_mappings
+    manifest["mapping_coverage_complete"] = all(
+        item["mapping_coverage_complete"] for item in manifest["products"].values()
+    )
+    manifest["complete"] = (
+        manifest["source_requests_complete"] and manifest["mapping_coverage_complete"]
+    )
+    manifest["outputs_written"] = False
     manifest["failure_examples"] = all_failures[:100]
 
     # Persist the manifest even on source failures for diagnosis. Do not replace
@@ -406,6 +418,8 @@ def build_all(
 
     _write_csv_atomic(output_dir / OBSERVATIONS_PATH.name, OBSERVATION_FIELDS, all_observations)
     _write_csv_atomic(output_dir / ROLLOVERS_PATH.name, ROLLOVER_FIELDS, all_events)
+    manifest["outputs_written"] = True
+    _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
     return manifest
 
 
