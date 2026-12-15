@@ -124,6 +124,82 @@ def fetch_current_main_contracts(ak_module: Any = ak) -> dict[str, str]:
     return extract_main_contracts(exchange_frames)
 
 
+
+def _expected_prefix_by_symbol() -> dict[str, str]:
+    return {
+        symbol: prefix
+        for mapping in EXCHANGE_SYMBOL_PREFIXES.values()
+        for symbol, prefix in mapping.items()
+    }
+
+
+def _parse_observation_time(value: str) -> datetime:
+    """Parse an ISO-8601 timestamp and require an explicit UTC offset."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"观察时间格式无效：{value!r}") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"观察时间必须包含时区：{value!r}")
+    return parsed
+
+
+def _validate_history(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    """Reject malformed, partial, duplicated, or semantically inconsistent history."""
+    expected = _expected_prefix_by_symbol()
+    snapshots: dict[str, dict[str, str]] = {}
+    seen: set[tuple[str, str]] = set()
+    parsed_times: dict[str, datetime] = {}
+    for row in rows:
+        timestamp, symbol = row["observed_at"], row["symbol"]
+        if symbol not in expected:
+            raise ValueError(f"主力合约历史文件包含未知品种：{symbol}")
+        parsed_times.setdefault(timestamp, _parse_observation_time(timestamp))
+        key = (timestamp, symbol)
+        if key in seen:
+            raise ValueError(f"主力合约历史文件存在重复记录：{timestamp} {symbol}")
+        seen.add(key)
+        if _contract_prefix(row["main_contract"]) != expected[symbol]:
+            raise ValueError(f"历史合约代码与品种不匹配：{symbol} {row['main_contract']}")
+        if row["is_rollover"] not in {"true", "false"}:
+            raise ValueError(f"历史换月标记无效：{timestamp} {symbol}")
+        if not row["source"].strip():
+            raise ValueError(f"历史数据源字段为空：{timestamp} {symbol}")
+        snapshots.setdefault(timestamp, {})[symbol] = row
+
+    expected_symbols = set(expected)
+    for timestamp, snapshot in snapshots.items():
+        if set(snapshot) != expected_symbols:
+            missing = sorted(expected_symbols - set(snapshot))
+            extra = sorted(set(snapshot) - expected_symbols)
+            raise ValueError(
+                f"历史快照不完整：{timestamp} 缺少={missing} 多出={extra}，拒绝写入"
+            )
+    # Check chronological consistency of rollover metadata across snapshots.
+    ordered = sorted(snapshots, key=lambda item: parsed_times[item])
+    previous_by_symbol: dict[str, str] = {}
+    latest_by_symbol: dict[str, dict[str, str]] = {}
+    for timestamp in ordered:
+        snapshot = snapshots[timestamp]
+        for symbol, row in snapshot.items():
+            previous = previous_by_symbol.get(symbol, "")
+            rolled = bool(previous and previous != row["main_contract"])
+            if row["previous_main_contract"] != previous:
+                raise ValueError(f"历史前序合约不一致：{timestamp} {symbol}")
+            if row["is_rollover"] != ("true" if rolled else "false"):
+                raise ValueError(f"历史换月标记与合约变化不一致：{timestamp} {symbol}")
+            if rolled:
+                if (row["rollover_from"] != previous
+                    or row["rollover_to"] != row["main_contract"]
+                    or row["rollover_observed_at"] != timestamp):
+                    raise ValueError(f"历史换月字段不一致：{timestamp} {symbol}")
+            elif any(row[field] for field in ("rollover_from", "rollover_to", "rollover_observed_at")):
+                raise ValueError(f"非换月记录包含换月字段：{timestamp} {symbol}")
+            previous_by_symbol[symbol] = row["main_contract"]
+            latest_by_symbol[symbol] = row
+    return latest_by_symbol
+
+
 def append_rollover_snapshot(
     contracts: dict[str, str],
     output_path: Path | str = OUTPUT_PATH,
@@ -134,19 +210,14 @@ def append_rollover_snapshot(
     timestamp = observed_at or datetime.now(TZ).isoformat(timespec="microseconds")
     if not isinstance(timestamp, str) or not timestamp.strip():
         raise ValueError("observed_at 必须为非空时间字符串")
+    parsed_timestamp = _parse_observation_time(timestamp)
 
-    expected_symbols = {
-        symbol for mapping in EXCHANGE_SYMBOL_PREFIXES.values() for symbol in mapping
-    }
+    expected_symbols = set(_expected_prefix_by_symbol())
     if set(contracts) != expected_symbols:
         raise ValueError("主力合约快照必须完整包含项目的九个品种")
+    expected_prefix = _expected_prefix_by_symbol()
     for symbol, contract in contracts.items():
-        if _contract_prefix(contract) != next(
-            prefix
-            for mapping in EXCHANGE_SYMBOL_PREFIXES.values()
-            for target, prefix in mapping.items()
-            if target == symbol
-        ):
+        if _contract_prefix(contract) != expected_prefix[symbol]:
             raise ValueError(f"{symbol} 主力合约代码与品种不匹配：{contract}")
 
     existing: list[dict[str, str]] = []
@@ -160,12 +231,24 @@ def append_rollover_snapshot(
                     raise ValueError("主力合约历史文件存在格式异常记录，拒绝覆盖")
                 existing.append(row)
 
+    latest_by_symbol = _validate_history(existing)
+    if latest_by_symbol:
+        latest_time = max(
+            _parse_observation_time(row["observed_at"])
+            for row in latest_by_symbol.values()
+        )
+        if parsed_timestamp < latest_time:
+            raise ValueError("新观察时间早于历史最新观察时间，拒绝写入")
+        if parsed_timestamp == latest_time:
+            if all(
+                latest_by_symbol[symbol]["observed_at"] == timestamp
+                and latest_by_symbol[symbol]["main_contract"] == contracts[symbol]
+                for symbol in expected_symbols
+            ):
+                return 0
+            raise ValueError("相同观察时间已有不同快照，拒绝写入")
+
     existing_keys = {(row["observed_at"], row["symbol"]) for row in existing}
-    latest_by_symbol: dict[str, dict[str, str]] = {}
-    for row in existing:
-        previous = latest_by_symbol.get(row["symbol"])
-        if previous is None or row["observed_at"] > previous["observed_at"]:
-            latest_by_symbol[row["symbol"]] = row
 
     new_rows = []
     for symbol in sorted(expected_symbols):
