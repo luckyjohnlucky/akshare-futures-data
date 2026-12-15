@@ -228,6 +228,9 @@ class BuildAllTests(unittest.TestCase):
             ) as handle:
                 self.assertEqual(list(csv.DictReader(handle)), [])
             self.assertTrue(manifest["complete"])
+            self.assertTrue(manifest["source_requests_complete"])
+            self.assertTrue(manifest["mapping_coverage_complete"])
+            self.assertTrue(manifest["outputs_written"])
             saved_manifest = json.loads(
                 (Path(directory) / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
             )
