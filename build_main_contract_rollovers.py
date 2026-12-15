@@ -20,23 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import requests
-
-# Bound each network request so one unresponsive contract endpoint cannot hang
-# the manual historical backfill indefinitely.
-_original_requests_get = requests.get
-
-
-def _requests_get_with_timeout(*args, **kwargs):
-    if "timeout" not in kwargs or kwargs["timeout"] is None:
-        kwargs["timeout"] = (10, 30)
-    response = _original_requests_get(*args, **kwargs)
-    response.raise_for_status()
-    return response
-
-
-requests.get = _requests_get_with_timeout
-requests.api.get = _requests_get_with_timeout
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT_DIR = ROOT / "output"
@@ -340,6 +323,10 @@ def build_all(
         raise ValueError("workers and retries must be positive")
     if ak_module is None:
         import akshare as ak_module
+    # AKShare >= 1.20.14 exposes a global timeout setting used by its unified
+    # HTTP layer. The project dependency floor is 1.20.45.
+    if hasattr(ak_module, "set_timeout"):
+        ak_module.set_timeout((10, 30))
 
     all_observations: list[dict[str, Any]] = []
     all_events: list[dict[str, Any]] = []
