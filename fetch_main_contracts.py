@@ -150,11 +150,18 @@ def _validate_history(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
     snapshots: dict[str, dict[str, str]] = {}
     seen: set[tuple[str, str]] = set()
     parsed_times: dict[str, datetime] = {}
+    timestamp_by_instant: dict[datetime, str] = {}
     for row in rows:
         timestamp, symbol = row["observed_at"], row["symbol"]
         if symbol not in expected:
             raise ValueError(f"主力合约历史文件包含未知品种：{symbol}")
-        parsed_times.setdefault(timestamp, _parse_observation_time(timestamp))
+        parsed_time = _parse_observation_time(timestamp)
+        parsed_times.setdefault(timestamp, parsed_time)
+        prior_timestamp = timestamp_by_instant.setdefault(parsed_time, timestamp)
+        if prior_timestamp != timestamp:
+            raise ValueError(
+                f"历史文件存在同一时刻的不同时间表示：{prior_timestamp} / {timestamp}"
+            )
         key = (timestamp, symbol)
         if key in seen:
             raise ValueError(f"主力合约历史文件存在重复记录：{timestamp} {symbol}")
