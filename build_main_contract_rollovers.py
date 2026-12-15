@@ -20,6 +20,23 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import requests
+
+# Bound each network request so one unresponsive contract endpoint cannot hang
+# the manual historical backfill indefinitely.
+_original_requests_get = requests.get
+
+
+def _requests_get_with_timeout(*args, **kwargs):
+    if "timeout" not in kwargs or kwargs["timeout"] is None:
+        kwargs["timeout"] = (10, 30)
+    response = _original_requests_get(*args, **kwargs)
+    response.raise_for_status()
+    return response
+
+
+requests.get = _requests_get_with_timeout
+requests.api.get = _requests_get_with_timeout
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT_DIR = ROOT / "output"
