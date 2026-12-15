@@ -23,7 +23,7 @@ test_scenario_1() {
         touch "output/${symbol}_daily_bars.csv"
         touch "output/${symbol}_minute_bars.csv"
     done
-    touch "output/main_contract_rollovers.csv"
+    touch "output/main_contract_snapshot_observations.csv"
     
     # Simulate FILES variable logic from collect.yml using array
     local FILES=()
@@ -41,8 +41,8 @@ test_scenario_1() {
     if [ -f "output/H11061_minute_bars.csv" ]; then
         FILES+=("output/H11061_minute_bars.csv")
     fi
-    if [ -f "output/main_contract_rollovers.csv" ]; then
-        FILES+=("output/main_contract_rollovers.csv")
+    if [ -f "output/main_contract_snapshot_observations.csv" ]; then
+        FILES+=("output/main_contract_snapshot_observations.csv")
     fi
     
     # Count files
