@@ -1,0 +1,58 @@
+name: Build historical main-contract rollover mappings
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: main-contract-rollover-backfill
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+
+      - name: Refuse default-branch writes
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
+            echo "ERROR: Run this manual backfill on a non-main branch."
+            exit 1
+          fi
+          echo "Building mappings on branch: ${GITHUB_REF_NAME}"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build historical mappings (manual data retrieval)
+        run: python build_main_contract_rollovers.py --workers 4 --retries 3
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Commit mapping outputs
+        run: |
+          set -e
+          git add             output/main_contract_observations.csv             output/main_contract_rollovers.csv             output/main_contract_mapping_manifest.json
+          if git diff --quiet --cached; then
+            echo "No mapping changes; nothing to commit."
+          else
+            git commit -m "data: rebuild historical main-contract rollover mappings"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          fi
