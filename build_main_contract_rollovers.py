@@ -12,7 +12,6 @@ import argparse
 import csv
 import json
 import logging
-import math
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timezone
@@ -186,12 +185,13 @@ def build_daily_observations(
     failed_contracts: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     failed = sorted(failed_contracts or [])
-    successful_count = len(contract_histories)
+    successful_count = candidate_count - len(failed)
+    continuous_dates = {item["trade_date"] for item in continuous_rows}
     by_date: dict[str, list[str]] = {}
     for code, frame in contract_histories.items():
         for _, row in frame.iterrows():
             day = row["trade_date"]
-            if day not in {item["trade_date"] for item in continuous_rows}:
+            if day not in continuous_dates:
                 continue
             values = _contract_bar_values(row)
             if values is None:
@@ -369,7 +369,8 @@ def build_all(
             "exchange": exchange,
             "continuous_rows": len(continuous_rows),
             "candidate_contracts": len(candidates),
-            "successful_contracts": len(histories),
+            "candidate_requests_completed": len(candidates) - len(failures),
+            "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
             "failed_contracts": sorted(failures),
             "confirmed_days": sum(row["mapping_status"] == "confirmed" for row in observations),
