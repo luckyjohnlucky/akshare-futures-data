@@ -11,6 +11,8 @@ grep -Fq 'GITHUB_REF_NAME' "$workflow"
 grep -Fq '"main"' "$workflow"
 grep -Fq 'output/main_contract_observations.csv' "$workflow"
 grep -Fq 'output/main_contract_rollovers.csv' "$workflow"
+grep -Fq 'output/main_contract_mapping_manifest.json' "$workflow"
+grep -A2 -F 'name: Commit mapping outputs and diagnostics' "$workflow" | grep -q 'if: always()'
 
 # Historical backfill must remain separate from the routine collection workflow.
 ! grep -Fq 'build_main_contract_rollovers.py' .github/workflows/collect.yml
