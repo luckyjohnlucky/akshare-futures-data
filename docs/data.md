@@ -204,7 +204,11 @@ Fields:
 If any candidate request fails, the mapping is marked `incomplete_source`; the
 builder does not claim uniqueness. A failed run writes
 `output/main_contract_mapping_manifest.json` for diagnosis but does not overwrite
-previous observation or event CSVs.
+previous observation or event CSVs. The manifest separates
+`source_requests_complete` from `mapping_coverage_complete`, reports each
+product's confirmed-day coverage ratio, and records whether outputs were written.
+A successful source download can still produce partial mapping coverage; those
+unmatched dates remain explicit rather than being guessed.
 
 ### Rollover event table
 
