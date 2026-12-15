@@ -189,6 +189,12 @@ class BuildAllTests(unittest.TestCase):
         expected = self.EXPECTED_CONTRACTS
 
         class FakeAK:
+            def __init__(self):
+                self.timeout = None
+
+            def set_timeout(self, value):
+                self.timeout = value
+
             def futures_zh_daily_sina(self, symbol):
                 if symbol == failing_code:
                     raise RuntimeError("simulated network failure")
@@ -209,10 +215,12 @@ class BuildAllTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             self._write_daily_inputs(directory)
+            fake_ak = self._fake_ak()
             manifest = module.build_all(
                 output_dir=Path(directory), workers=1, retries=1,
-                ak_module=self._fake_ak(),
+                ak_module=fake_ak,
             )
+            self.assertEqual(fake_ak.timeout, (10, 30))
             with (Path(directory) / "main_contract_observations.csv").open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
