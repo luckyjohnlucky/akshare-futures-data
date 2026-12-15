@@ -122,7 +122,7 @@ class MainContractMappingTests(unittest.TestCase):
             module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
             original = path.read_bytes()
             lines = original.decode("utf-8-sig").splitlines()
-            path.write_text("\\n".join(lines[:-1]) + "\\n", encoding="utf-8-sig")
+            path.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8-sig")
             damaged = path.read_bytes()
             with self.assertRaisesRegex(ValueError, "历史快照不完整"):
                 module.append_rollover_snapshot(contracts, path, "2026-12-16T15:00:00+08:00")
