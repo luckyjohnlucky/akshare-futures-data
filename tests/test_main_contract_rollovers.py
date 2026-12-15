@@ -111,5 +111,71 @@ class MainContractMappingTests(unittest.TestCase):
             self.assertFalse(path.exists())
 
 
+    def test_rejects_partial_historical_snapshot_without_overwriting(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
+            original = path.read_bytes()
+            lines = original.decode("utf-8-sig").splitlines()
+            path.write_text("\\n".join(lines[:-1]) + "\\n", encoding="utf-8-sig")
+            damaged = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "历史快照不完整"):
+                module.append_rollover_snapshot(contracts, path, "2026-12-16T15:00:00+08:00")
+            self.assertEqual(path.read_bytes(), damaged)
+
+    def test_rejects_duplicate_historical_row(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
+            with path.open("a", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=module.CSV_FIELDS)
+                writer.writerow({**{field: "" for field in module.CSV_FIELDS},
+                                 "observed_at": "2026-12-15T15:00:00+08:00",
+                                 "symbol": "V0", "main_contract": "V2701",
+                                 "is_rollover": "false", "source": "test"})
+            with self.assertRaisesRegex(ValueError, "重复记录"):
+                module.append_rollover_snapshot(contracts, path, "2026-12-16T15:00:00+08:00")
+
+    def test_rejects_invalid_historical_contract_symbol_pair(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
+            raw = path.read_text(encoding="utf-8-sig").replace("V2701", "RB2701", 1)
+            path.write_text(raw, encoding="utf-8-sig")
+            with self.assertRaisesRegex(ValueError, "合约代码与品种不匹配"):
+                module.append_rollover_snapshot(contracts, path, "2026-12-16T15:00:00+08:00")
+
+    def test_rejects_older_or_timezone_naive_observation_time(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
+            original = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "早于历史最新"):
+                module.append_rollover_snapshot(contracts, path, "2026-12-14T15:00:00+08:00")
+            with self.assertRaisesRegex(ValueError, "必须包含时区"):
+                module.append_rollover_snapshot(contracts, path, "2026-12-16T15:00:00")
+            self.assertEqual(path.read_bytes(), original)
+
+
 if __name__ == "__main__":
     unittest.main()
