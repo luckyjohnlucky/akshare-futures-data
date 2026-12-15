@@ -177,5 +177,22 @@ class MainContractMappingTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
 
 
+    def test_rejects_same_instant_with_different_timestamp_representation(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(contracts, path, "2026-12-15T15:00:00+08:00")
+            original = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "相同观察时间"):
+                module.append_rollover_snapshot(
+                    contracts, path, "2026-12-15T07:00:00+00:00"
+                )
+            self.assertEqual(path.read_bytes(), original)
+
+
 if __name__ == "__main__":
     unittest.main()
