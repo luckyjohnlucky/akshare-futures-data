@@ -183,6 +183,10 @@ The builder:
   year-month convention.
 - Retrieves each candidate's historical daily bars through
   `ak.futures_zh_daily_sina(symbol=contract)`.
+- CZCE contract codes use a one-digit year and are reused every ten years. Candidate
+  codes are deduplicated; if Sina does not retain an older reused-code segment, those
+  dates remain unmatched rather than being assigned a guessed contract. Per-product
+  coverage ratios in the manifest expose this limitation.
 - Compares the continuous bar with each real contract bar on the same trading date
   using all six fields: `open`, `high`, `low`, `close`, `volume`, and
   `open_interest` (AKShare contract field `hold`).
