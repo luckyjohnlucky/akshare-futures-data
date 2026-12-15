@@ -41,18 +41,33 @@ jobs:
       - name: Build historical mappings (manual data retrieval)
         run: python build_main_contract_rollovers.py --workers 4 --retries 3
 
-      - name: Configure git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Commit mapping outputs
+      - name: Commit mapping outputs and diagnostics
+        if: always()
         run: |
           set -e
-          git add             output/main_contract_observations.csv             output/main_contract_rollovers.csv             output/main_contract_mapping_manifest.json
-          if git diff --quiet --cached; then
-            echo "No mapping changes; nothing to commit."
+          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
+            echo "Refusing to write outside a non-main branch."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          FILES=()
+          for file in \
+            output/main_contract_observations.csv \
+            output/main_contract_rollovers.csv \
+            output/main_contract_mapping_manifest.json; do
+            if [ -f "$file" ]; then
+              FILES+=("$file")
+            fi
+          done
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No mapping outputs or diagnostics found."
           else
-            git commit -m "data: rebuild historical main-contract rollover mappings"
-            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+            git add "${FILES[@]}"
+            if git diff --quiet --cached; then
+              echo "No mapping changes; nothing to commit."
+            else
+              git commit -m "data: rebuild historical main-contract rollover mappings"
+              git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+            fi
           fi
