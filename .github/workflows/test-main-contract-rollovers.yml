@@ -30,3 +30,6 @@ jobs:
 
       - name: Run collection workflow shell tests
         run: bash tests/test_workflow_collect.sh
+
+      - name: Check collection workflow configuration
+        run: bash tests/test_workflow_collect_static.sh
