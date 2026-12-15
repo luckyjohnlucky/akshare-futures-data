@@ -194,5 +194,31 @@ class MainContractMappingTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
 
 
+    def test_rejects_duplicate_historical_instants_with_different_offsets(self):
+        contracts = {
+            "V0": "V2701", "TA0": "TA701", "MA0": "MA701",
+            "PP0": "PP2701", "L0": "L2701", "SA0": "SA701",
+            "FG0": "FG701", "RB0": "RB2701", "HC0": "HC2701",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "main_contract_rollovers.csv"
+            module.append_rollover_snapshot(
+                contracts, path, "2026-12-15T15:00:00+08:00"
+            )
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            duplicate = [
+                {**row, "observed_at": "2026-12-15T07:00:00+00:00"}
+                for row in rows
+            ]
+            with path.open("a", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=module.CSV_FIELDS)
+                writer.writerows(duplicate)
+            with self.assertRaisesRegex(ValueError, "同一时刻的不同时间表示"):
+                module.append_rollover_snapshot(
+                    contracts, path, "2026-12-16T15:00:00+08:00"
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
