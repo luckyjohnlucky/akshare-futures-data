@@ -145,6 +145,13 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
+    def test_empty_sina_history_key_error_is_expected_not_found(self):
+        fake = Mock()
+        fake.futures_zh_daily_sina.side_effect = KeyError("empty history has no columns")
+        code, status, frame, error = module.fetch_one_contract("RB2602", fake)
+        self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
+        self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
