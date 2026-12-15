@@ -36,4 +36,6 @@ jobs:
 
       - name: Check collection workflow configuration
         run: bash tests/test_workflow_collect_static.sh
-\n      - name: Check historical mapping workflow configuration\n        run: bash tests/test_workflow_main_contract_mapping_static.sh\n
+
+      - name: Check historical mapping workflow configuration
+        run: bash tests/test_workflow_main_contract_mapping_static.sh
