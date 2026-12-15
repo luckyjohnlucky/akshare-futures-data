@@ -13,6 +13,7 @@ All data comes from AKShare, backed by Sina Finance HTTP endpoints.
 | Minute bars | `ak.futures_zh_minute_sina(symbol=symbol, period="1")` | `output/{symbol}_minute_bars.csv` |
 | Daily bars | `ak.futures_zh_daily_sina(symbol=symbol)` | `output/{symbol}_daily_bars.csv` |
 | H11061 index daily | `ak.futures_index_ccidx(symbol='中证商品期货指数')` | `output/H11061_index_daily.csv` |
+| Main-contract mapping | `ak.futures_main_contract_sina(symbol=exchange)` for DCE/CZCE/SHFE | `output/main_contract_rollovers.csv` |
 
 AKShare version requirement: `>=1.20,<2.0` (from `requirements.txt`).
 
@@ -142,3 +143,33 @@ in either window.
 
 Future modules (API, metrics, reporting) added to this repository must implement
 this filtering at their data intake points and provide corresponding tests.
+
+## Main-contract rollover observations
+
+The independent collector `fetch_main_contracts.py` requests the current main-contract list
+for DCE, CZCE and SHFE through AKShare's `futures_main_contract_sina` interface. It maps
+the returned real contract codes to the nine continuous symbols by product prefix. AKShare
+versions through 1.20.64 return a comma-separated string; 1.20.65 and later return a DataFrame.
+The collector supports both return formats, matching the open 1.20.x dependency range.
+
+Output: `output/main_contract_rollovers.csv`
+
+Fields:
+
+- `observed_at`: Asia/Shanghai timestamp when this successful snapshot was collected.
+- `symbol`, `main_contract`: continuous symbol and the corresponding real delivery-month contract.
+- `previous_main_contract`: contract seen in the previous successful observation.
+- `is_rollover`, `rollover_from`, `rollover_to`: comparison result against the previous observation.
+- `rollover_observed_at`: first observation timestamp at which the changed contract was detected.
+- `source`: AKShare interface name.
+
+**Interpretation limit:** AKShare's public `futures_main_contract_sina` interface returns the
+current exchange-level main-contract list, not a historical contract-by-trading-date series.
+Therefore `rollover_observed_at` is the time this collector first observed a change, not the
+exact exchange rollover time or a historical trading date. If collection is skipped between
+runs, the actual switch may have occurred earlier. The first snapshot establishes a baseline
+and is not marked as a rollover. Incomplete or ambiguous snapshots fail closed and do not
+overwrite the existing history.
+
+This file is independent of all daily/minute continuous-bar CSV files. The workflow remains
+manual-triggered; no schedule, collection frequency, or existing market-data fields are changed.

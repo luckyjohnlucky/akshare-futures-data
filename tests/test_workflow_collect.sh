@@ -23,6 +23,7 @@ test_scenario_1() {
         touch "output/${symbol}_daily_bars.csv"
         touch "output/${symbol}_minute_bars.csv"
     done
+    touch "output/main_contract_rollovers.csv"
     
     # Simulate FILES variable logic from collect.yml using array
     local FILES=()
@@ -40,15 +41,18 @@ test_scenario_1() {
     if [ -f "output/H11061_minute_bars.csv" ]; then
         FILES+=("output/H11061_minute_bars.csv")
     fi
+    if [ -f "output/main_contract_rollovers.csv" ]; then
+        FILES+=("output/main_contract_rollovers.csv")
+    fi
     
     # Count files
     local file_count=${#FILES[@]}
     
-    if [ $file_count -eq 18 ]; then
-        echo "Test 1: PASS - All 18 files collected"
+    if [ $file_count -eq 19 ]; then
+        echo "Test 1: PASS - All 18 market files and rollover metadata collected"
         return 0
     else
-        echo "Test 1: FAIL - Expected 18 files, got $file_count"
+        echo "Test 1: FAIL - Expected 19 files, got $file_count"
         return 1
     fi
 }
