@@ -153,5 +153,104 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
 
+class BuildAllTests(unittest.TestCase):
+    EXPECTED_CONTRACTS = {
+        "V0": "V2601", "PP0": "PP2601", "L0": "L2601",
+        "TA0": "TA601", "MA0": "MA601", "SA0": "SA601", "FG0": "FG601",
+        "RB0": "RB2601", "HC0": "HC2601",
+    }
+
+    def _write_daily_inputs(self, directory):
+        import csv
+        from pathlib import Path
+
+        values = {
+            "open": "100", "high": "105", "low": "98", "close": "103",
+            "volume": "1200", "open_interest": "4500",
+        }
+        for symbol in module.PRODUCTS:
+            path = Path(directory) / f"{symbol}_daily_bars.csv"
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=[
+                        "symbol", "trading_date", "open", "high", "low",
+                        "close", "volume", "open_interest", "quality_status",
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "symbol": symbol, "trading_date": "2026-12-15",
+                    **values, "quality_status": "valid",
+                })
+
+    def _fake_ak(self, failing_code=None):
+        expected = self.EXPECTED_CONTRACTS
+
+        class FakeAK:
+            def futures_zh_daily_sina(self, symbol):
+                if symbol == failing_code:
+                    raise RuntimeError("simulated network failure")
+                if symbol not in expected.values():
+                    raise KeyError("empty contract history")
+                return pd.DataFrame([{
+                    "date": "2026-12-15",
+                    "open": 100, "high": 105, "low": 98, "close": 103,
+                    "volume": 1200, "hold": 4500,
+                }])
+
+        return FakeAK()
+
+    def test_build_all_writes_nine_confirmed_rows_without_network(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_daily_inputs(directory)
+            manifest = module.build_all(
+                output_dir=Path(directory), workers=1, retries=1,
+                ak_module=self._fake_ak(),
+            )
+            with (Path(directory) / "main_contract_observations.csv").open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 9)
+            self.assertTrue(all(row["mapping_status"] == "confirmed" for row in rows))
+            self.assertEqual(
+                {row["symbol"]: row["main_contract"] for row in rows},
+                self.EXPECTED_CONTRACTS,
+            )
+            with (Path(directory) / "main_contract_rollovers.csv").open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                self.assertEqual(list(csv.DictReader(handle)), [])
+            self.assertTrue(manifest["complete"])
+            saved_manifest = json.loads(
+                (Path(directory) / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved_manifest["failed_candidate_requests"], 0)
+
+    def test_source_failure_does_not_overwrite_previous_outputs(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_daily_inputs(directory)
+            observations = Path(directory) / "main_contract_observations.csv"
+            rollovers = Path(directory) / "main_contract_rollovers.csv"
+            observations.write_text("previous observations\n", encoding="utf-8")
+            rollovers.write_text("previous events\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
+                module.build_all(
+                    output_dir=Path(directory), workers=1, retries=1,
+                    ak_module=self._fake_ak(failing_code="V2602"),
+                )
+            self.assertEqual(observations.read_text(encoding="utf-8"), "previous observations\n")
+            self.assertEqual(rollovers.read_text(encoding="utf-8"), "previous events\n")
+            self.assertTrue((Path(directory) / "main_contract_mapping_manifest.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
