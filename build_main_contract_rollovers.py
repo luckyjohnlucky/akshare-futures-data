@@ -127,9 +127,12 @@ def load_continuous_bars(path: Path, symbol: str) -> list[dict[str, Any]]:
 
 
 def _is_invalid_contract_error(exc: Exception) -> bool:
-    # AKShare raises InvalidParameterError when Sina returns no valid series for
-    # an unlisted month code. Such generated candidates are expected not-found.
-    return type(exc).__name__ == "InvalidParameterError"
+    # AKShare raises InvalidParameterError for some invalid symbols. For an
+    # unlisted month, its daily parser can also raise KeyError when Sina returns
+    # an empty JSON array and the expected columns therefore do not exist.
+    # A product-level confirmed-match guard below prevents a source/schema
+    # failure from being mistaken for a successful historical reconstruction.
+    return type(exc).__name__ in {"InvalidParameterError", "KeyError"}
 
 
 def fetch_one_contract(
@@ -365,6 +368,7 @@ def build_all(
         events = derive_rollover_events(observations)
         all_observations.extend(observations)
         all_events.extend(events)
+        confirmed_days = sum(row["mapping_status"] == "confirmed" for row in observations)
         manifest["products"][symbol] = {
             "exchange": exchange,
             "continuous_rows": len(continuous_rows),
@@ -373,24 +377,30 @@ def build_all(
             "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
             "failed_contracts": sorted(failures),
-            "confirmed_days": sum(row["mapping_status"] == "confirmed" for row in observations),
+            "confirmed_days": confirmed_days,
             "ambiguous_days": sum(row["mapping_status"] == "ambiguous" for row in observations),
             "unmatched_days": sum(row["mapping_status"] == "unmatched" for row in observations),
             "incomplete_source_days": sum(row["mapping_status"] == "incomplete_source" for row in observations),
             "rollover_events": len(events),
         }
 
+    products_without_confirmed_mappings = [
+        symbol for symbol, item in manifest["products"].items()
+        if item["confirmed_days"] == 0
+    ]
     manifest["failed_candidate_requests"] = len(all_failures)
-    manifest["complete"] = not all_failures
+    manifest["products_without_confirmed_mappings"] = products_without_confirmed_mappings
+    manifest["complete"] = not all_failures and not products_without_confirmed_mappings
     manifest["failure_examples"] = all_failures[:100]
 
     # Persist the manifest even on source failures for diagnosis. Do not replace
     # valid observation/event files unless every generated candidate request
     # completed successfully.
     _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
-    if all_failures:
+    if all_failures or products_without_confirmed_mappings:
         raise RuntimeError(
-            f"历史合约数据源有 {len(all_failures)} 个候选请求失败；"
+            f"历史映射未通过完整性检查：候选请求失败 {len(all_failures)} 个，"
+            f"没有任何确认映射的品种 {products_without_confirmed_mappings}；"
             "已保存诊断 manifest，未覆盖已有观察表和换月事件表"
         )
 
