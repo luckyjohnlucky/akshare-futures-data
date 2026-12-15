@@ -37,7 +37,7 @@ import akshare as ak
 
 logger = logging.getLogger(__name__)
 TZ = ZoneInfo("Asia/Shanghai")
-OUTPUT_PATH = Path(__file__).resolve().parent / "output" / "main_contract_rollovers.csv"
+OUTPUT_PATH = Path(__file__).resolve().parent / "output" / "main_contract_snapshot_observations.csv"
 
 # Only the nine varieties already collected by this project.
 EXCHANGE_SYMBOL_PREFIXES = {
