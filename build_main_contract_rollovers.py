@@ -169,7 +169,7 @@ def fetch_one_contract(
         try:
             frame = ak_module.futures_zh_daily_sina(symbol=code)
             if frame is None or frame.empty:
-                return code, "not_found", None, None
+                return code, "no_data", None, "AKShare daily endpoint returned no rows"
             missing = set(("date", *CONTRACT_FIELDS)) - set(frame.columns)
             if missing:
                 return code, "failed", None, f"missing columns: {sorted(missing)}"
