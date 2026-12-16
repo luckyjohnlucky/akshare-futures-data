@@ -90,6 +90,7 @@ jobs:
           for file in \
             output/main_contract_observations.csv \
             output/main_contract_rollovers.csv \
+            output/main_contract_match_evidence.csv \
             output/main_contract_mapping_manifest.json; do
             if [ -f "$file" ]; then
               FILES+=("$file")
