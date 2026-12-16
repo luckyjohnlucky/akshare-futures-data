@@ -252,15 +252,18 @@ class BuildAllTests(unittest.TestCase):
             self._write_daily_inputs(directory)
             observations = Path(directory) / "main_contract_observations.csv"
             rollovers = Path(directory) / "main_contract_rollovers.csv"
-            observations.write_text("previous observations\n", encoding="utf-8")
+            with observations.open("w", encoding="utf-8-sig", newline="") as handle:
+                csv.DictWriter(handle, fieldnames=module.OBSERVATION_FIELDS).writeheader()
             rollovers.write_text("previous events\n", encoding="utf-8")
+            previous_observations = observations.read_bytes()
+            previous_rollovers = rollovers.read_bytes()
             with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
                 module.build_all(
                     output_dir=Path(directory), workers=1, retries=1,
                     ak_module=self._fake_ak(failing_code="V2602"),
                 )
-            self.assertEqual(observations.read_text(encoding="utf-8"), "previous observations\n")
-            self.assertEqual(rollovers.read_text(encoding="utf-8"), "previous events\n")
+            self.assertEqual(observations.read_bytes(), previous_observations)
+            self.assertEqual(rollovers.read_bytes(), previous_rollovers)
             self.assertTrue((Path(directory) / "main_contract_mapping_manifest.json").exists())
 
 
