@@ -7,6 +7,14 @@ import pandas as pd
 import build_main_contract_rollovers as module
 
 
+def self_continuous_rows():
+    return [{
+        "trade_date": "2026-12-15", "quality_status": "valid",
+        "open": "100", "high": "105", "low": "98", "close": "103",
+        "volume": "1200", "open_interest": "4500",
+    }]
+
+
 class ContractCodeEnumerationTests(unittest.TestCase):
     def test_all_supported_exchanges_use_four_digit_year_month(self):
         self.assertEqual(
@@ -166,6 +174,29 @@ class FetchHandlingTests(unittest.TestCase):
         code, status, frame, error = module.fetch_one_contract("RB2602", fake)
         self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
+
+    def test_known_empty_sina_payload_keyerror_is_recorded_as_no_data(self):
+        fake = Mock()
+        fake.futures_zh_daily_sina.side_effect = KeyError(
+            "None of [Index(['date', 'open', 'high', 'low', 'close', 'volume', 'hold', 'settle'], dtype='str')] are in the [columns]"
+        )
+        code, status, frame, error = module.fetch_one_contract(
+            "TA2712", fake, retries=3, retry_delay=0
+        )
+        self.assertEqual(code, "TA2712")
+        self.assertEqual(status, "no_data")
+        self.assertIsNone(frame)
+        self.assertIn("empty Sina daily payload", error)
+        self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
+
+    def test_no_data_status_is_preserved_in_match_evidence(self):
+        evidence = module.build_daily_match_evidence(
+            "TA0", self_continuous_rows(), ["TA2712"], {},
+            no_data_contracts=["TA2712"],
+        )
+        self.assertEqual(evidence[0]["candidate_request_status"], "no_data")
+        self.assertEqual(evidence[0]["contract_bar_status"], "not_available")
+        self.assertEqual(evidence[0]["exact_six_field_match"], "false")
 
 
 class BuildAllTests(unittest.TestCase):
