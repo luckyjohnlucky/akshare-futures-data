@@ -1,6 +1,6 @@
 import csv
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
@@ -272,6 +272,37 @@ class BuildAllTests(unittest.TestCase):
                 (Path(directory) / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
             )
             self.assertEqual(saved_manifest["failed_candidate_requests"], 0)
+
+    def test_transaction_rolls_back_all_three_csvs_if_evidence_replace_fails(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = {
+                module.OBSERVATIONS_PATH.name: root / module.OBSERVATIONS_PATH.name,
+                module.ROLLOVERS_PATH.name: root / module.ROLLOVERS_PATH.name,
+                module.MATCH_EVIDENCE_PATH.name: root / module.MATCH_EVIDENCE_PATH.name,
+            }
+            for name, path in paths.items():
+                path.write_text(f"previous {name}\\n", encoding="utf-8")
+            before = {name: path.read_bytes() for name, path in paths.items()}
+            original_replace = Path.replace
+
+            def fail_on_evidence_stage(source, target):
+                if source.name == f".{module.MATCH_EVIDENCE_PATH.name}.staged":
+                    raise OSError("simulated evidence replace failure")
+                return original_replace(source, target)
+
+            with patch.object(Path, "replace", autospec=True, side_effect=fail_on_evidence_stage):
+                with self.assertRaisesRegex(OSError, "evidence replace failure"):
+                    module._write_outputs_transactionally(
+                        root, [], [], []
+                    )
+            self.assertEqual(
+                {name: path.read_bytes() for name, path in paths.items()},
+                before,
+            )
 
     def test_source_failure_does_not_overwrite_previous_outputs(self):
         import tempfile
