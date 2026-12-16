@@ -26,6 +26,7 @@ OUTPUT_DIR = ROOT / "output"
 OBSERVATIONS_PATH = OUTPUT_DIR / "main_contract_observations.csv"
 ROLLOVERS_PATH = OUTPUT_DIR / "main_contract_rollovers.csv"
 MANIFEST_PATH = OUTPUT_DIR / "main_contract_mapping_manifest.json"
+MATCH_EVIDENCE_PATH = OUTPUT_DIR / "main_contract_match_evidence.csv"
 
 # Prefix and exchange determine the real exchange contract-code format.
 PRODUCTS = {
@@ -52,6 +53,14 @@ ROLLOVER_FIELDS = (
     "symbol", "previous_contract", "new_contract", "rollover_trade_date",
     "rollover_status", "lower_bound_trade_date", "upper_bound_trade_date",
     "unknown_observation_days", "detection_method", "source",
+)
+MATCH_EVIDENCE_FIELDS = (
+    "trade_date", "symbol", "candidate_contract", "candidate_request_status",
+    "continuous_quality_status", "continuous_open", "continuous_high",
+    "continuous_low", "continuous_close", "continuous_volume",
+    "continuous_open_interest", "contract_bar_status", "contract_open",
+    "contract_high", "contract_low", "contract_close", "contract_volume",
+    "contract_open_interest", "exact_six_field_match",
 )
 SOURCE = "AKShare futures_zh_daily_sina; exact match to existing Sina continuous daily bars"
 LOGGER = logging.getLogger("main_contract_mapping")
@@ -260,6 +269,103 @@ def build_daily_observations(
     return output
 
 
+def _evidence_value(value: Any) -> str:
+    parsed = decimal_value(value)
+    return str(parsed) if parsed is not None else ""
+
+
+def build_daily_match_evidence(
+    symbol: str,
+    continuous_rows: list[dict[str, Any]],
+    candidates: list[str],
+    contract_histories: dict[str, pd.DataFrame],
+    not_found_contracts: list[str] | None = None,
+    failed_contracts: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Persist every candidate comparison needed to independently audit a mapping."""
+    not_found = set(not_found_contracts or [])
+    failed = set(failed_contracts or [])
+    evidence: list[dict[str, Any]] = []
+    for continuous in continuous_rows:
+        day = continuous["trade_date"]
+        expected = _bar_values(continuous, MATCH_FIELDS)
+        for code in candidates:
+            frame = contract_histories.get(code)
+            request_status = (
+                "failed" if code in failed else
+                "not_found" if code in not_found else
+                "success" if frame is not None else "unknown"
+            )
+            day_rows = (
+                frame[frame["trade_date"] == day]
+                if frame is not None else pd.DataFrame()
+            )
+            contract_row = day_rows.iloc[0] if len(day_rows) == 1 else None
+            contract_values = (
+                _contract_bar_values(contract_row) if contract_row is not None else None
+            )
+            if request_status != "success":
+                bar_status = "not_available"
+            elif len(day_rows) == 0:
+                bar_status = "no_bar"
+            elif len(day_rows) > 1:
+                bar_status = "duplicate_bar"
+            elif contract_values is None:
+                bar_status = "invalid_bar"
+            else:
+                bar_status = "valid"
+            is_match = (
+                continuous.get("quality_status", "").strip().lower() == "valid"
+                and expected is not None
+                and contract_values is not None
+                and expected == contract_values
+            )
+            row = {
+                "trade_date": day,
+                "symbol": symbol,
+                "candidate_contract": code,
+                "candidate_request_status": request_status,
+                "continuous_quality_status": continuous.get("quality_status", ""),
+                "continuous_open": _evidence_value(continuous.get("open")),
+                "continuous_high": _evidence_value(continuous.get("high")),
+                "continuous_low": _evidence_value(continuous.get("low")),
+                "continuous_close": _evidence_value(continuous.get("close")),
+                "continuous_volume": _evidence_value(continuous.get("volume")),
+                "continuous_open_interest": _evidence_value(continuous.get("open_interest")),
+                "contract_bar_status": bar_status,
+                "contract_open": str(contract_values[0]) if contract_values else "",
+                "contract_high": str(contract_values[1]) if contract_values else "",
+                "contract_low": str(contract_values[2]) if contract_values else "",
+                "contract_close": str(contract_values[3]) if contract_values else "",
+                "contract_volume": str(contract_values[4]) if contract_values else "",
+                "contract_open_interest": str(contract_values[5]) if contract_values else "",
+                "exact_six_field_match": str(is_match).lower(),
+            }
+            evidence.append(row)
+    return evidence
+
+
+def _read_existing_match_evidence(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        missing = set(MATCH_EVIDENCE_FIELDS) - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"已有匹配证据表缺少字段：{sorted(missing)}")
+        rows = list(reader)
+    seen: set[tuple[str, str, str]] = set()
+    for row in rows:
+        key = (normalize_date(row["trade_date"]), row["symbol"], row["candidate_contract"])
+        if key in seen:
+            raise ValueError(f"已有匹配证据表存在重复记录：{key}")
+        if key[1] not in PRODUCTS:
+            raise ValueError(f"已有匹配证据表包含未知品种：{key[1]}")
+        row["trade_date"] = key[0]
+        seen.add(key)
+    return rows
+
+
 def derive_rollover_events(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in observations:
@@ -336,14 +442,16 @@ def _write_outputs_transactionally(
     output_dir: Path,
     observations: list[dict[str, Any]],
     events: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
 ) -> None:
-    """Stage both CSVs, then replace both; restore originals if either replace fails."""
+    """Stage all three CSVs, then replace them; restore originals if any replace fails."""
     import shutil
 
     output_dir.mkdir(parents=True, exist_ok=True)
     targets = {
         OBSERVATIONS_PATH.name: (OBSERVATION_FIELDS, observations),
         ROLLOVERS_PATH.name: (ROLLOVER_FIELDS, events),
+        MATCH_EVIDENCE_PATH.name: (MATCH_EVIDENCE_FIELDS, evidence),
     }
     staged: dict[str, Path] = {}
     backups: dict[str, Path] = {}
@@ -402,7 +510,9 @@ def build_all(
         ak_module.set_timeout((10, 30))
 
     existing = _read_existing_observations(output_dir / OBSERVATIONS_PATH.name)
+    existing_evidence = _read_existing_match_evidence(output_dir / MATCH_EVIDENCE_PATH.name)
     generated_observations: list[dict[str, Any]] = []
+    generated_evidence: list[dict[str, Any]] = []
     manifest: dict[str, Any] = {
         "schema_version": 2,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -462,6 +572,9 @@ def build_all(
             symbol, continuous_rows, histories, len(candidates), failures
         )
         generated_observations.extend(product_observations)
+        generated_evidence.extend(build_daily_match_evidence(
+            symbol, continuous_rows, candidates, histories, not_found, failures
+        ))
         confirmed_days = sum(row["mapping_status"] == "confirmed" for row in product_observations)
         manifest["products"][symbol] = {
             "exchange": exchange,
@@ -512,11 +625,21 @@ def build_all(
     for row in generated_observations:
         key = (row["trade_date"], row["symbol"])
         if key in existing_by_key:
-            if replace_existing:
+            if not replace_existing:
+                old = existing_by_key[key]
+                if (
+                    old.get("mapping_status") != row.get("mapping_status")
+                    or old.get("main_contract", "") != row.get("main_contract", "")
+                ):
+                    raise RuntimeError(
+                        f"已有映射与本次匹配证据不一致，拒绝写入：{key} "
+                        f"existing={old.get('mapping_status')}/{old.get('main_contract', '')} "
+                        f"generated={row.get('mapping_status')}/{row.get('main_contract', '')}"
+                    )
+                preserved += 1
+            else:
                 existing_by_key[key] = row
                 replaced += 1
-            else:
-                preserved += 1
         else:
             existing_by_key[key] = row
             inserted += 1
@@ -526,6 +649,34 @@ def build_all(
         key=lambda row: (row["symbol"], row["trade_date"]),
     )
     events = derive_rollover_events(merged)
+    evidence_by_key = {
+        (row["trade_date"], row["symbol"], row["candidate_contract"]): row
+        for row in existing_evidence
+    }
+    for row in generated_evidence:
+        key = (row["trade_date"], row["symbol"], row["candidate_contract"])
+        evidence_by_key[key] = row
+    merged_evidence = sorted(
+        evidence_by_key.values(),
+        key=lambda row: (row["symbol"], row["trade_date"], row["candidate_contract"]),
+    )
+    evidence_days = {
+        (row["trade_date"], row["symbol"]) for row in merged_evidence
+    }
+    expected_evidence_days = {
+        (row["trade_date"], row["symbol"]) for row in merged
+    }
+    manifest["match_evidence"] = {
+        "file": MATCH_EVIDENCE_PATH.name,
+        "rows": len(merged_evidence),
+        "covered_observation_days": len(evidence_days),
+        "uncovered_observation_days": len(expected_evidence_days - evidence_days),
+        "coverage_ratio": round(
+            len(evidence_days) / len(expected_evidence_days), 6
+        ) if expected_evidence_days else 1.0,
+        "candidate_comparisons_per_day": "one row per candidate contract",
+        "historical_uncovered_days_preserved": len(expected_evidence_days - evidence_days),
+    }
     manifest["existing_observation_rows"] = len(existing)
     manifest["generated_observation_rows"] = len(generated_observations)
     manifest["inserted_observation_rows"] = inserted
@@ -540,7 +691,7 @@ def build_all(
     manifest["complete"] = manifest["source_requests_complete"] and manifest["mapping_coverage_complete"]
     manifest["outputs_written"] = True
 
-    _write_outputs_transactionally(output_dir, merged, events)
+    _write_outputs_transactionally(output_dir, merged, events, merged_evidence)
     _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
     return manifest
 
