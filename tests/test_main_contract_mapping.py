@@ -188,6 +188,8 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertEqual(status, "no_data")
         self.assertIsNone(frame)
         self.assertIn("empty Sina payload", error)
+        self.assertIn("original error: KeyError:", error)
+        self.assertIn("settle", error)
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
     def test_no_data_status_is_preserved_in_match_evidence(self):
@@ -372,6 +374,8 @@ class BuildAllTests(unittest.TestCase):
             self.assertFalse(manifest["source_requests_complete"])
             self.assertEqual(manifest["no_data_candidate_requests"], 1)
             self.assertEqual(manifest["products"]["V0"]["no_data_contract_codes"], ["V2602"])
+            self.assertEqual(len(manifest["no_data_details"]), 1)
+            self.assertIn("original error: KeyError:", manifest["no_data_details"][0]["error"])
             self.assertFalse(manifest["outputs_written"])
 
     def test_source_failure_does_not_overwrite_previous_outputs(self):
