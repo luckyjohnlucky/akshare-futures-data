@@ -255,6 +255,19 @@ class BuildAllTests(unittest.TestCase):
             self.assertTrue(manifest["source_requests_complete"])
             self.assertTrue(manifest["mapping_coverage_complete"])
             self.assertTrue(manifest["outputs_written"])
+            evidence_path = Path(directory) / module.MATCH_EVIDENCE_PATH.name
+            with evidence_path.open("r", encoding="utf-8-sig", newline="") as handle:
+                evidence = list(csv.DictReader(handle))
+            self.assertEqual(len(evidence), 9 * 36)
+            self.assertEqual(
+                sum(row["exact_six_field_match"] == "true" for row in evidence), 9
+            )
+            matched = next(row for row in evidence if row["exact_six_field_match"] == "true")
+            self.assertEqual(matched["continuous_open"], "100")
+            self.assertEqual(matched["contract_open"], "100")
+            self.assertEqual(matched["contract_open_interest"], "4500")
+            self.assertEqual(manifest["match_evidence"]["covered_observation_days"], 9)
+            self.assertEqual(manifest["match_evidence"]["uncovered_observation_days"], 0)
             saved_manifest = json.loads(
                 (Path(directory) / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
             )
@@ -273,6 +286,9 @@ class BuildAllTests(unittest.TestCase):
             rollovers.write_text("previous events\n", encoding="utf-8")
             previous_observations = observations.read_bytes()
             previous_rollovers = rollovers.read_bytes()
+            evidence = Path(directory) / module.MATCH_EVIDENCE_PATH.name
+            evidence.write_text("previous evidence\\n", encoding="utf-8")
+            previous_evidence = evidence.read_bytes()
             with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
                 module.build_all(
                     output_dir=Path(directory), workers=1, retries=1,
@@ -280,6 +296,7 @@ class BuildAllTests(unittest.TestCase):
                 )
             self.assertEqual(observations.read_bytes(), previous_observations)
             self.assertEqual(rollovers.read_bytes(), previous_rollovers)
+            self.assertEqual(evidence.read_bytes(), previous_evidence)
             self.assertTrue((Path(directory) / "main_contract_mapping_manifest.json").exists())
 
 
