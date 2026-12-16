@@ -10,7 +10,7 @@ import build_main_contract_rollovers as module
 
 EXPECTED = {
     "V0": "V2601", "PP0": "PP2601", "L0": "L2601",
-    "TA0": "TA601", "MA0": "MA601", "SA0": "SA601", "FG0": "FG601",
+    "TA0": "TA2601", "MA0": "MA2601", "SA0": "SA2601", "FG0": "FG2601",
     "RB0": "RB2601", "HC0": "HC2601",
 }
 VALUES = {
