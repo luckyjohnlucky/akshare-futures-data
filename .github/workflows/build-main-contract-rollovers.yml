@@ -2,6 +2,22 @@ name: Build historical main-contract rollover mappings
 
 on:
   workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Inclusive first trade date (YYYY-MM-DD)"
+        required: true
+        type: string
+        default: "2026-01-01"
+      end_date:
+        description: "Inclusive last trade date (YYYY-MM-DD); blank means latest available"
+        required: false
+        type: string
+        default: ""
+      replace_existing:
+        description: "Recalculate and replace existing observations in the selected range"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,8 +54,27 @@ jobs:
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Run offline unit tests
+        run: |
+          python -m unittest discover -s tests -v
+          for test_file in tests/*.sh; do
+            bash "$test_file"
+          done
+
       - name: Build historical mappings (manual data retrieval)
-        run: python build_main_contract_rollovers.py --workers 4 --retries 3
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
+        run: |
+          ARGS=(--workers 4 --retries 3 --start-date "$START_DATE")
+          if [ -n "$END_DATE" ]; then
+            ARGS+=(--end-date "$END_DATE")
+          fi
+          if [ "$REPLACE_EXISTING" = "true" ]; then
+            ARGS+=(--replace-existing)
+          fi
+          python build_main_contract_rollovers.py "${ARGS[@]}"
 
       - name: Commit mapping outputs and diagnostics
         if: always()
@@ -67,7 +102,7 @@ jobs:
             if git diff --quiet --cached; then
               echo "No mapping changes; nothing to commit."
             else
-              git commit -m "data: rebuild historical main-contract rollover mappings"
+              git commit -m "data: incrementally update historical main-contract mappings"
               git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
             fi
           fi
