@@ -169,7 +169,7 @@ def fetch_one_contract(
         try:
             frame = ak_module.futures_zh_daily_sina(symbol=code)
             if frame is None or frame.empty:
-                return code, "no_data", None, "AKShare daily endpoint returned no rows"
+                return code, "no_data", None, "AKShare daily endpoint returned no rows (empty DataFrame or None)"
             missing = set(("date", *CONTRACT_FIELDS)) - set(frame.columns)
             if missing:
                 return code, "failed", None, f"missing columns: {sorted(missing)}"
@@ -183,7 +183,10 @@ def fetch_one_contract(
             if _is_invalid_contract_error(exc):
                 return code, "not_found", None, None
             if _is_empty_sina_daily_response_error(exc):
-                return code, "no_data", None, "AKShare daily endpoint returned an empty Sina payload"
+                return code, "no_data", None, (
+                    "AKShare daily endpoint returned an empty Sina payload; "
+                    f"original error: {type(exc).__name__}: {exc}"
+                )
             if attempt < retries:
                 time.sleep(retry_delay * attempt)
             else:
@@ -568,6 +571,7 @@ def build_all(
         histories: dict[str, pd.DataFrame] = {}
         not_found: list[str] = []
         no_data: list[str] = []
+        no_data_details: list[dict[str, str]] = []
         failures: list[str] = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {
@@ -582,7 +586,12 @@ def build_all(
                     not_found.append(code)
                 elif status == "no_data":
                     no_data.append(code)
-                    LOGGER.warning("%s %s returned an empty Sina daily payload; recorded as no_data", symbol, code)
+                    no_data_details.append({
+                        "symbol": symbol,
+                        "contract": code,
+                        "error": error or "empty daily response without exception",
+                    })
+                    LOGGER.warning("%s %s daily data unavailable: %s", symbol, code, error)
                 else:
                     failures.append(code)
                     failure_details.append({
@@ -613,6 +622,7 @@ def build_all(
             "not_found_contract_codes": sorted(not_found),
             "no_data_contracts": len(no_data),
             "no_data_contract_codes": sorted(no_data),
+            "no_data_details": sorted(no_data_details, key=lambda item: item["contract"]),
             "failed_contracts": sorted(failures),
             "confirmed_days": confirmed_days,
             "confirmed_coverage_ratio": round(confirmed_days / len(continuous_rows), 6),
@@ -632,6 +642,11 @@ def build_all(
     manifest["no_data_candidate_requests"] = sum(
         item.get("no_data_contracts", 0) for item in manifest["products"].values()
     )
+    manifest["no_data_details"] = [
+        detail
+        for item in manifest["products"].values()
+        for detail in item.get("no_data_details", [])
+    ]
     manifest["products_without_confirmed_mappings"] = products_without_confirmed_mappings
     manifest["source_requests_complete"] = (
         not all_failures and manifest["no_data_candidate_requests"] == 0
