@@ -26,10 +26,12 @@ class FakeAK:
     def futures_zh_daily_sina(self, symbol):
         if symbol not in EXPECTED.values():
             raise KeyError("unlisted contract")
-        return pd.DataFrame([{
-            "date": "2026-12-15", "open": 100, "high": 105, "low": 98,
-            "close": 103, "volume": 1200, "hold": 4500,
-        }])
+        return pd.DataFrame([
+            {"date": "2026-12-14", "open": 100, "high": 105, "low": 98,
+             "close": 103, "volume": 1200, "hold": 4500},
+            {"date": "2026-12-15", "open": 100, "high": 105, "low": 98,
+             "close": 103, "volume": 1200, "hold": 4500},
+        ])
 
 
 class IncrementalBuildTests(unittest.TestCase):
@@ -115,7 +117,11 @@ class IncrementalBuildTests(unittest.TestCase):
             prior = next(row for row in rows if row["symbol"] == "V0" and row["trade_date"] == "2026-12-14")
             self.assertEqual(prior["main_contract"], "V2605")
 
-            self._run(directory, replace_existing=True)
+            module.build_all(
+                output_dir=Path(directory), workers=1, retries=1,
+                ak_module=FakeAK(), start_date="2026-12-14",
+                end_date="2026-12-15", replace_existing=True,
+            )
             with path.open("r", encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             prior = next(row for row in rows if row["symbol"] == "V0" and row["trade_date"] == "2026-12-14")
