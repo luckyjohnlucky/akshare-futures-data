@@ -4,9 +4,12 @@ set -euo pipefail
 workflow=".github/workflows/build-main-contract-rollovers.yml"
 [[ -f "$workflow" ]]
 
-grep -Eq '^  workflow_dispatch:[[:space:]]*$' "$workflow"
+grep -Eq '^  workflow_dispatch:' "$workflow"
 ! grep -Eq '^  (push|pull_request|schedule):' "$workflow"
-grep -Fq 'python build_main_contract_rollovers.py --workers 4 --retries 3' "$workflow"
+grep -Fq 'default: "2026-01-01"' "$workflow"
+grep -Fq 'replace_existing:' "$workflow"
+grep -Fq 'ARGS=(--workers 4 --retries 3 --start-date "$START_DATE")' "$workflow"
+grep -Fq 'python build_main_contract_rollovers.py "${ARGS[@]}"' "$workflow"
 grep -Fq 'GITHUB_REF_NAME' "$workflow"
 grep -Fq '"main"' "$workflow"
 grep -Fq 'output/main_contract_observations.csv' "$workflow"
