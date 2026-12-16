@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-12-16T07:57:23+00:00",
+  "generated_at": "2026-12-16T08:15:16+00:00",
   "method": "exact match of six daily fields between continuous and real-contract bars",
   "source": "AKShare futures_zh_daily_sina; exact match to existing Sina continuous daily bars",
   "requested_start_date": "2026-01-01",
@@ -15,6 +15,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -33,6 +34,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -51,6 +53,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -66,18 +69,21 @@
       "continuous_rows_available": 4851,
       "continuous_rows_in_range": 230,
       "candidate_contracts": 36,
-      "candidate_requests_completed": 36,
+      "candidate_requests_completed": 35,
       "contract_histories_found": 35,
-      "not_found_contracts": 1,
-      "failed_contracts": [],
-      "confirmed_days": 230,
-      "confirmed_coverage_ratio": 1.0,
-      "mapping_coverage_complete": true,
+      "not_found_contracts": 0,
+      "not_found_contract_codes": [],
+      "failed_contracts": [
+        "TA2712"
+      ],
+      "confirmed_days": 0,
+      "confirmed_coverage_ratio": 0.0,
+      "mapping_coverage_complete": false,
       "ambiguous_days": 0,
       "unmatched_days": 0,
       "invalid_continuous_days": 0,
       "insufficient_continuous_days": 0,
-      "incomplete_source_days": 0
+      "incomplete_source_days": 230
     },
     "MA0": {
       "exchange": "CZCE",
@@ -87,6 +93,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -105,6 +112,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -123,6 +131,7 @@
       "candidate_requests_completed": 36,
       "contract_histories_found": 36,
       "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -139,8 +148,9 @@
       "continuous_rows_in_range": 230,
       "candidate_contracts": 36,
       "candidate_requests_completed": 36,
-      "contract_histories_found": 35,
-      "not_found_contracts": 1,
+      "contract_histories_found": 36,
+      "not_found_contracts": 0,
+      "not_found_contract_codes": [],
       "failed_contracts": [],
       "confirmed_days": 230,
       "confirmed_coverage_ratio": 1.0,
@@ -156,33 +166,45 @@
       "continuous_rows_available": 3100,
       "continuous_rows_in_range": 230,
       "candidate_contracts": 36,
-      "candidate_requests_completed": 36,
+      "candidate_requests_completed": 35,
       "contract_histories_found": 35,
-      "not_found_contracts": 1,
-      "failed_contracts": [],
-      "confirmed_days": 230,
-      "confirmed_coverage_ratio": 1.0,
-      "mapping_coverage_complete": true,
+      "not_found_contracts": 0,
+      "not_found_contract_codes": [],
+      "failed_contracts": [
+        "HC2712"
+      ],
+      "confirmed_days": 0,
+      "confirmed_coverage_ratio": 0.0,
+      "mapping_coverage_complete": false,
       "ambiguous_days": 0,
       "unmatched_days": 0,
       "invalid_continuous_days": 0,
       "insufficient_continuous_days": 0,
-      "incomplete_source_days": 0
+      "incomplete_source_days": 230
     }
   },
-  "failed_candidate_requests": 0,
-  "products_without_confirmed_mappings": [],
-  "source_requests_complete": true,
-  "every_product_has_confirmed_mapping": true,
-  "failure_examples": [],
-  "outputs_written": true,
-  "existing_observation_rows": 0,
-  "generated_observation_rows": 2070,
-  "inserted_observation_rows": 2070,
-  "preserved_existing_observation_rows": 0,
-  "replaced_observation_rows": 0,
-  "merged_observation_rows": 2070,
-  "rollover_events": 27,
-  "mapping_coverage_complete": true,
-  "complete": true
+  "failed_candidate_requests": 2,
+  "products_without_confirmed_mappings": [
+    "TA0",
+    "HC0"
+  ],
+  "source_requests_complete": false,
+  "every_product_has_confirmed_mapping": false,
+  "failure_examples": [
+    "TA0:TA2712",
+    "HC0:HC2712"
+  ],
+  "failure_details": [
+    {
+      "symbol": "TA0",
+      "contract": "TA2712",
+      "error": "KeyError: \"None of [Index(['date', 'open', 'high', 'low', 'close', 'volume', 'hold', 'settle'],\\n      dtype='str')] are in the [columns]\""
+    },
+    {
+      "symbol": "HC0",
+      "contract": "HC2712",
+      "error": "KeyError: \"None of [Index(['date', 'open', 'high', 'low', 'close', 'volume', 'hold', 'settle'],\\n      dtype='str')] are in the [columns]\""
+    }
+  ],
+  "outputs_written": false
 }
