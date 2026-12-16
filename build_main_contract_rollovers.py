@@ -627,9 +627,12 @@ def build_all(
         if key in existing_by_key:
             if not replace_existing:
                 old = existing_by_key[key]
-                if (
-                    old.get("mapping_status") != row.get("mapping_status")
-                    or old.get("main_contract", "") != row.get("main_contract", "")
+                if any(
+                    old.get(field, "") != row.get(field, "")
+                    for field in (
+                        "mapping_status", "main_contract",
+                        "matched_contract_count", "matched_contracts",
+                    )
                 ):
                     raise RuntimeError(
                         f"已有映射与本次匹配证据不一致，拒绝写入：{key} "
@@ -660,22 +663,29 @@ def build_all(
         evidence_by_key.values(),
         key=lambda row: (row["symbol"], row["trade_date"], row["candidate_contract"]),
     )
-    evidence_days = {
-        (row["trade_date"], row["symbol"]) for row in merged_evidence
-    }
+    evidence_counts: dict[tuple[str, str], int] = {}
+    for evidence_row in merged_evidence:
+        key = (evidence_row["trade_date"], evidence_row["symbol"])
+        evidence_counts[key] = evidence_counts.get(key, 0) + 1
     expected_evidence_days = {
-        (row["trade_date"], row["symbol"]) for row in merged
+        (row["trade_date"], row["symbol"]): int(row["candidate_count"])
+        for row in merged
     }
+    covered_evidence_days = {
+        key for key, expected_count in expected_evidence_days.items()
+        if evidence_counts.get(key, 0) == expected_count
+    }
+    uncovered_evidence_days = set(expected_evidence_days) - covered_evidence_days
     manifest["match_evidence"] = {
         "file": MATCH_EVIDENCE_PATH.name,
         "rows": len(merged_evidence),
-        "covered_observation_days": len(evidence_days),
-        "uncovered_observation_days": len(expected_evidence_days - evidence_days),
+        "covered_observation_days": len(covered_evidence_days),
+        "uncovered_observation_days": len(uncovered_evidence_days),
         "coverage_ratio": round(
-            len(evidence_days) / len(expected_evidence_days), 6
+            len(covered_evidence_days) / len(expected_evidence_days), 6
         ) if expected_evidence_days else 1.0,
         "candidate_comparisons_per_day": "one row per candidate contract",
-        "historical_uncovered_days_preserved": len(expected_evidence_days - evidence_days),
+        "historical_uncovered_days_preserved": len(uncovered_evidence_days),
     }
     manifest["existing_observation_rows"] = len(existing)
     manifest["generated_observation_rows"] = len(generated_observations)
