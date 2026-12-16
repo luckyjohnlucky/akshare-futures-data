@@ -25,7 +25,9 @@ class FakeAK:
 
     def futures_zh_daily_sina(self, symbol):
         if symbol not in EXPECTED.values():
-            raise KeyError("unlisted contract")
+            class InvalidParameterError(Exception):
+                pass
+            raise InvalidParameterError("unlisted contract")
         return pd.DataFrame([
             {"date": "2026-12-14", "open": 100, "high": 105, "low": 98,
              "close": 103, "volume": 1200, "hold": 4500},
