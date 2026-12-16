@@ -95,6 +95,13 @@ class IncrementalBuildTests(unittest.TestCase):
             )
             self.assertEqual(manifest["inserted_observation_rows"], 9)
             self.assertEqual(manifest["preserved_existing_observation_rows"], 0)
+            self.assertEqual(manifest["match_evidence"]["covered_observation_days"], 18)
+            self.assertEqual(manifest["match_evidence"]["uncovered_observation_days"], 0)
+            with (Path(directory) / module.MATCH_EVIDENCE_PATH.name).open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                evidence = list(csv.DictReader(handle))
+            self.assertEqual(len(evidence), 9 * 36)
             with (Path(directory) / module.ROLLOVERS_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
@@ -118,6 +125,30 @@ class IncrementalBuildTests(unittest.TestCase):
             self.assertEqual(len(rows), 18)
             self.assertEqual(manifest["inserted_observation_rows"], 0)
             self.assertEqual(manifest["preserved_existing_observation_rows"], 9)
+            self.assertEqual(manifest["match_evidence"]["covered_observation_days"], 9)
+            self.assertEqual(manifest["match_evidence"]["uncovered_observation_days"], 9)
+            with (Path(directory) / module.MATCH_EVIDENCE_PATH.name).open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                self.assertEqual(len(list(csv.DictReader(handle))), 9 * 36)
+
+    def test_preserved_mapping_conflict_fails_without_writing_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._prepare(directory, prior_contract_override="V2605")
+            observations = Path(directory) / module.OBSERVATIONS_PATH.name
+            rollovers = Path(directory) / module.ROLLOVERS_PATH.name
+            rollovers.write_text("prior events\\n", encoding="utf-8")
+            before_observations = observations.read_bytes()
+            before_rollovers = rollovers.read_bytes()
+            with self.assertRaisesRegex(RuntimeError, "已有映射与本次匹配证据不一致"):
+                module.build_all(
+                    output_dir=Path(directory), workers=1, retries=1,
+                    ak_module=FakeAK(), start_date="2026-12-14",
+                    end_date="2026-12-14",
+                )
+            self.assertEqual(observations.read_bytes(), before_observations)
+            self.assertEqual(rollovers.read_bytes(), before_rollovers)
+            self.assertFalse((Path(directory) / module.MATCH_EVIDENCE_PATH.name).exists())
 
     def test_existing_mapping_changes_only_with_explicit_replace_flag(self):
         with tempfile.TemporaryDirectory() as directory:
