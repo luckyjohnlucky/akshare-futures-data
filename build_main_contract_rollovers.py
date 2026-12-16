@@ -628,7 +628,7 @@ def build_all(
             if not replace_existing:
                 old = existing_by_key[key]
                 if any(
-                    old.get(field, "") != row.get(field, "")
+                    str(old.get(field, "")) != str(row.get(field, ""))
                     for field in (
                         "mapping_status", "main_contract",
                         "matched_contract_count", "matched_contracts",
