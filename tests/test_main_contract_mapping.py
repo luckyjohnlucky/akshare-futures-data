@@ -35,6 +35,68 @@ class ContractCodeEnumerationTests(unittest.TestCase):
         self.assertIn("TA2701", codes)
 
 
+class LifecycleEligibilityTests(unittest.TestCase):
+    def test_czce_three_digit_contract_code_resolves_from_last_trade_date(self):
+        from contract_lifecycle import czce_code_to_sina
+        from datetime import date
+        self.assertEqual(
+            czce_code_to_sina("TA712", "TA", date(2026, 12, 15), date(2027, 12, 15)),
+            "TA2712",
+        )
+
+    def test_hc2712_is_excluded_before_its_exchange_listing_date(self):
+        class FakeAK:
+            def futures_contract_info_shfe(self, date):
+                return pd.DataFrame([
+                    {"合约代码": "HC2612", "上市日": "2025-12-15", "到期日": "2026-12-15"},
+                    {"合约代码": "HC2712", "上市日": "2026-12-16", "到期日": "2027-12-15"},
+                ])
+        result = module.load_product_lifecycle(
+            FakeAK(), "HC0", "HC", "SHFE", ["2026-12-15"]
+        )
+        self.assertEqual(result["candidate_codes"], ["HC2612"])
+        self.assertEqual(result["eligible_candidates_by_date"]["2026-12-15"], ["HC2612"])
+        self.assertTrue(any(
+            row["candidate_contract"] == "HC2712"
+            and row["exclusion_reason"] == "before_first_trade_date"
+            for row in result["exclusions"]
+        ))
+
+    def test_ta2712_becomes_eligible_on_its_listing_date(self):
+        class FakeAK:
+            def futures_contract_info_czce(self, date):
+                return pd.DataFrame([
+                    {"合约代码": "TA612", "产品代码": "TA", "第一交易日": "2025-12-15", "最后交易日": "2026-12-15"},
+                    {"合约代码": "TA712", "产品代码": "TA", "第一交易日": "2026-12-15", "最后交易日": "2027-12-15"},
+                ])
+        result = module.load_product_lifecycle(
+            FakeAK(), "TA0", "TA", "CZCE", ["2026-12-14", "2026-12-15"]
+        )
+        self.assertEqual(result["eligible_candidates_by_date"]["2026-12-14"], ["TA2612"])
+        self.assertEqual(
+            result["eligible_candidates_by_date"]["2026-12-15"],
+            ["TA2612", "TA2712"],
+        )
+
+    def test_dce_future_contract_is_not_a_candidate_before_first_trade_date(self):
+        class FakeAK:
+            def futures_contract_info_dce(self):
+                return pd.DataFrame([
+                    {"合约": "V2601", "开始交易日": "20261215", "最后交易日": "20270115"},
+                    {"合约": "V2701", "开始交易日": "20261216", "最后交易日": "20271215"},
+                ])
+        result = module.load_product_lifecycle(
+            FakeAK(), "V0", "V", "DCE", ["2026-12-15"]
+        )
+        self.assertEqual(result["candidate_codes"], ["V2601"])
+        self.assertEqual(result["eligible_candidates_by_date"]["2026-12-15"], ["V2601"])
+        self.assertTrue(any(
+            row["candidate_contract"] == "V2701"
+            and row["exclusion_reason"] == "before_first_trade_date"
+            for row in result["exclusions"]
+        ))
+
+
 class DailyMappingTests(unittest.TestCase):
     def setUp(self):
         self.continuous = [{
@@ -243,6 +305,27 @@ class BuildAllTests(unittest.TestCase):
             def set_timeout(self, value):
                 self.timeout = value
 
+            def futures_contract_info_dce(self):
+                return pd.DataFrame([
+                    {"合约": "V2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+                    {"合约": "PP2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+                    {"合约": "L2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+                ])
+
+            def futures_contract_info_czce(self, date):
+                return pd.DataFrame([
+                    {"合约代码": "TA2601", "产品代码": "TA", "第一交易日": "20260101", "最后交易日": "20270115"},
+                    {"合约代码": "MA2601", "产品代码": "MA", "第一交易日": "20260101", "最后交易日": "20270115"},
+                    {"合约代码": "SA2601", "产品代码": "SA", "第一交易日": "20260101", "最后交易日": "20270115"},
+                    {"合约代码": "FG2601", "产品代码": "FG", "第一交易日": "20260101", "最后交易日": "20270115"},
+                ])
+
+            def futures_contract_info_shfe(self, date):
+                return pd.DataFrame([
+                    {"合约代码": "RB2601", "上市日": "2026-01-01", "到期日": "2027-01-15"},
+                    {"合约代码": "HC2601", "上市日": "2026-01-01", "到期日": "2027-01-15"},
+                ])
+
             def futures_zh_daily_sina(self, symbol):
                 if symbol == failing_code:
                     raise RuntimeError("simulated network failure")
@@ -296,7 +379,7 @@ class BuildAllTests(unittest.TestCase):
             evidence_path = Path(directory) / module.MATCH_EVIDENCE_PATH.name
             with evidence_path.open("r", encoding="utf-8-sig", newline="") as handle:
                 evidence = list(csv.DictReader(handle))
-            self.assertEqual(len(evidence), 9 * 36)
+            self.assertEqual(len(evidence), 9)
             self.assertEqual(
                 sum(row["exact_six_field_match"] == "true" for row in evidence), 9
             )
@@ -360,10 +443,10 @@ class BuildAllTests(unittest.TestCase):
             paths = [observations, rollovers, evidence]
             before = [path.read_bytes() for path in paths]
 
-            with self.assertRaisesRegex(RuntimeError, "无日线数据候选 1 个"):
+            with self.assertRaisesRegex(RuntimeError, "不可用候选 1 个"):
                 module.build_all(
                     output_dir=root, workers=1, retries=1,
-                    ak_module=self._fake_ak(no_data_code="V2602"),
+                    ak_module=self._fake_ak(no_data_code="V2601"),
                 )
 
             self.assertEqual([path.read_bytes() for path in paths], before)
@@ -373,7 +456,7 @@ class BuildAllTests(unittest.TestCase):
             )
             self.assertFalse(manifest["source_requests_complete"])
             self.assertEqual(manifest["no_data_candidate_requests"], 1)
-            self.assertEqual(manifest["products"]["V0"]["no_data_contract_codes"], ["V2602"])
+            self.assertEqual(manifest["products"]["V0"]["no_data_contract_codes"], ["V2601"])
             self.assertEqual(len(manifest["no_data_details"]), 1)
             self.assertIn("original error: KeyError:", manifest["no_data_details"][0]["error"])
             self.assertFalse(manifest["outputs_written"])
@@ -395,10 +478,10 @@ class BuildAllTests(unittest.TestCase):
             with evidence.open("w", encoding="utf-8-sig", newline="") as handle:
                 csv.DictWriter(handle, fieldnames=module.MATCH_EVIDENCE_FIELDS).writeheader()
             previous_evidence = evidence.read_bytes()
-            with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
+            with self.assertRaisesRegex(RuntimeError, "不可用候选"):
                 module.build_all(
                     output_dir=Path(directory), workers=1, retries=1,
-                    ak_module=self._fake_ak(failing_code="V2602"),
+                    ak_module=self._fake_ak(failing_code="V2601"),
                 )
             self.assertEqual(observations.read_bytes(), previous_observations)
             self.assertEqual(rollovers.read_bytes(), previous_rollovers)

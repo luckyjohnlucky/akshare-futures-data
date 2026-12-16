@@ -2,7 +2,7 @@
 """Reconstruct daily real-contract mappings for the nine Sina continuous series.
 
 The script matches each existing continuous daily bar against the daily bars of
-all possible delivery-month contracts from the same Sina/AKShare source. It does
+exchange-confirmed, date-eligible delivery-month contracts from Sina/AKShare sources. It does
 not infer a contract from open-interest rank. A date is confirmed only when one
 and only one real contract matches all six available fields exactly.
 """
@@ -18,6 +18,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+
+from contract_lifecycle import load_product_lifecycle
 
 import pandas as pd
 
@@ -61,6 +63,8 @@ MATCH_EVIDENCE_FIELDS = (
     "continuous_open_interest", "contract_bar_status", "contract_open",
     "contract_high", "contract_low", "contract_close", "contract_volume",
     "contract_open_interest", "exact_six_field_match",
+    "candidate_first_trade_date", "candidate_last_trade_date",
+    "candidate_metadata_source", "candidate_eligibility_status",
 )
 SOURCE = "AKShare futures_zh_daily_sina; exact match to existing Sina continuous daily bars"
 LOGGER = logging.getLogger("main_contract_mapping")
@@ -214,15 +218,22 @@ def build_daily_observations(
     contract_histories: dict[str, pd.DataFrame],
     candidate_count: int,
     failed_contracts: list[str] | None = None,
+    eligible_candidates_by_date: dict[str, list[str]] | None = None,
+    unavailable_candidates_by_date: dict[str, list[str]] | None = None,
+    metadata_errors_by_date: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     failed = sorted(failed_contracts or [])
-    successful_count = candidate_count - len(failed)
+    unavailable_by_date = unavailable_candidates_by_date or {}
+    metadata_errors = metadata_errors_by_date or {}
+    eligible_by_date = eligible_candidates_by_date or {}
     continuous_dates = {item["trade_date"] for item in continuous_rows}
     by_date: dict[str, list[str]] = {}
     for code, frame in contract_histories.items():
         for _, row in frame.iterrows():
             day = row["trade_date"]
             if day not in continuous_dates:
+                continue
+            if eligible_candidates_by_date is not None and code not in set(eligible_by_date.get(day, [])):
                 continue
             values = _contract_bar_values(row)
             if values is None:
@@ -232,6 +243,11 @@ def build_daily_observations(
     output = []
     for row in continuous_rows:
         day = row["trade_date"]
+        day_candidates = set(eligible_by_date.get(day, [])) if eligible_candidates_by_date is not None else None
+        day_unavailable = set(unavailable_by_date.get(day, [])) if unavailable_candidates_by_date is not None else set(failed)
+        day_candidate_count = len(day_candidates) if day_candidates is not None else candidate_count
+        day_failed_count = len(day_unavailable)
+        day_successful_count = max(0, day_candidate_count - day_failed_count)
         base = {
             "trade_date": day,
             "symbol": symbol,
@@ -240,9 +256,9 @@ def build_daily_observations(
             "matched_contract_count": 0,
             "matched_contracts": "",
             "matched_fields": "|".join(MATCH_FIELDS),
-            "candidate_count": candidate_count,
-            "successful_candidate_count": successful_count,
-            "failed_candidate_count": len(failed),
+            "candidate_count": day_candidate_count,
+            "successful_candidate_count": day_successful_count,
+            "failed_candidate_count": day_failed_count,
             "source": SOURCE,
             "notes": "",
         }
@@ -259,6 +275,11 @@ def build_daily_observations(
             continue
 
         matched = sorted(set(by_date.get(day, [])))
+        if metadata_errors.get(day) or (eligible_candidates_by_date is not None and not day_candidates):
+            base["mapping_status"] = "incomplete_source"
+            base["notes"] = metadata_errors.get(day) or "当日没有可核实的合格候选合约"
+            output.append(base)
+            continue
         # Verify each date against the continuous bar, not merely the presence
         # of a contract row on that date.
         exact_matches: list[str] = []
@@ -273,9 +294,9 @@ def build_daily_observations(
 
         base["matched_contract_count"] = len(exact_matches)
         base["matched_contracts"] = "|".join(exact_matches)
-        if failed:
+        if day_unavailable:
             base["mapping_status"] = "incomplete_source"
-            base["notes"] = "至少一个候选合约请求失败；不能证明匹配结果唯一"
+            base["notes"] = "当日合格候选合约中至少一个行情请求不可用；不能证明匹配结果唯一"
         elif len(exact_matches) == 1:
             base["mapping_status"] = "confirmed"
             base["main_contract"] = exact_matches[0]
@@ -303,6 +324,8 @@ def build_daily_match_evidence(
     not_found_contracts: list[str] | None = None,
     failed_contracts: list[str] | None = None,
     no_data_contracts: list[str] | None = None,
+    eligible_candidates_by_date: dict[str, list[str]] | None = None,
+    metadata_by_code: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Persist every candidate comparison needed to independently audit a mapping."""
     not_found = set(not_found_contracts or [])
@@ -312,7 +335,8 @@ def build_daily_match_evidence(
     for continuous in continuous_rows:
         day = continuous["trade_date"]
         expected = _bar_values(continuous, MATCH_FIELDS)
-        for code in candidates:
+        eligible_today = set(eligible_candidates_by_date.get(day, [])) if eligible_candidates_by_date is not None else set(candidates)
+        for code in sorted(eligible_today):
             frame = contract_histories.get(code)
             request_status = (
                 "failed" if code in failed else
@@ -364,6 +388,10 @@ def build_daily_match_evidence(
                 "contract_volume": str(contract_values[4]) if contract_values else "",
                 "contract_open_interest": str(contract_values[5]) if contract_values else "",
                 "exact_six_field_match": str(is_match).lower(),
+                "candidate_first_trade_date": (metadata_by_code or {}).get(code, {}).get("first_trade_date", ""),
+                "candidate_last_trade_date": (metadata_by_code or {}).get(code, {}).get("last_trade_date", ""),
+                "candidate_metadata_source": (metadata_by_code or {}).get(code, {}).get("metadata_source", ""),
+                "candidate_eligibility_status": "eligible",
             }
             evidence.append(row)
     return evidence
@@ -375,9 +403,16 @@ def _read_existing_match_evidence(path: Path) -> list[dict[str, Any]]:
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         missing = set(MATCH_EVIDENCE_FIELDS) - set(reader.fieldnames or [])
-        if missing:
-            raise ValueError(f"已有匹配证据表缺少字段：{sorted(missing)}")
+        legacy_optional = {
+            "candidate_first_trade_date", "candidate_last_trade_date",
+            "candidate_metadata_source", "candidate_eligibility_status",
+        }
+        if missing - legacy_optional:
+            raise ValueError(f"已有匹配证据表缺少字段：{sorted(missing - legacy_optional)}")
         rows = list(reader)
+        for row in rows:
+            for field in legacy_optional:
+                row.setdefault(field, "")
     seen: set[tuple[str, str, str]] = set()
     for row in rows:
         key = (normalize_date(row["trade_date"]), row["symbol"], row["candidate_contract"])
@@ -538,9 +573,9 @@ def build_all(
     generated_observations: list[dict[str, Any]] = []
     generated_evidence: list[dict[str, Any]] = []
     manifest: dict[str, Any] = {
-        "schema_version": 2,
+        "schema_version": 3,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "method": "exact match of six daily fields between continuous and real-contract bars",
+        "method": "exchange lifecycle eligibility by trade date, then exact match of six daily fields",
         "source": SOURCE,
         "requested_start_date": start.isoformat() if start else None,
         "requested_end_date": end.isoformat() if end else None,
@@ -548,6 +583,7 @@ def build_all(
         "products": {},
     }
     all_failures: list[str] = []
+    all_unavailable: list[str] = []
     failure_details: list[dict[str, str]] = []
 
     for symbol, (prefix, exchange) in PRODUCTS.items():
@@ -566,8 +602,9 @@ def build_all(
             }
             continue
 
-        years = [date.fromisoformat(row["trade_date"]).year for row in continuous_rows]
-        candidates = candidate_contract_codes(prefix, exchange, max(2000, min(years) - 1), max(years) + 1)
+        trade_dates = [row["trade_date"] for row in continuous_rows]
+        lifecycle = load_product_lifecycle(ak_module, symbol, prefix, exchange, trade_dates)
+        candidates = lifecycle["candidate_codes"]
         histories: dict[str, pd.DataFrame] = {}
         not_found: list[str] = []
         no_data: list[str] = []
@@ -584,31 +621,41 @@ def build_all(
                     histories[code] = frame
                 elif status == "not_found":
                     not_found.append(code)
+                    failure_details.append({
+                        "symbol": symbol, "contract": code,
+                        "error": "Exchange metadata confirms this contract is listed, but Sina returned InvalidParameterError",
+                    })
                 elif status == "no_data":
                     no_data.append(code)
                     no_data_details.append({
-                        "symbol": symbol,
-                        "contract": code,
+                        "symbol": symbol, "contract": code,
                         "error": error or "empty daily response without exception",
                     })
                     LOGGER.warning("%s %s daily data unavailable: %s", symbol, code, error)
                 else:
                     failures.append(code)
                     failure_details.append({
-                        "symbol": symbol,
-                        "contract": code,
+                        "symbol": symbol, "contract": code,
                         "error": error or "unknown fetch error",
                     })
                     LOGGER.error("%s %s fetch failed: %s", symbol, code, error)
 
+        unavailable = sorted(set(failures + no_data + not_found))
+        unavailable_by_date = {
+            day: sorted(set(lifecycle["eligible_candidates_by_date"].get(day, [])) & set(unavailable))
+            for day in trade_dates
+        }
         all_failures.extend(f"{symbol}:{code}" for code in failures)
-        unavailable_candidates = sorted(set(failures + no_data))
+        all_unavailable.extend(f"{symbol}:{code}" for code in unavailable)
         product_observations = build_daily_observations(
-            symbol, continuous_rows, histories, len(candidates), unavailable_candidates
+            symbol, continuous_rows, histories, len(candidates), [],
+            lifecycle["eligible_candidates_by_date"], unavailable_by_date,
+            lifecycle["metadata_errors_by_date"],
         )
         generated_observations.extend(product_observations)
         generated_evidence.extend(build_daily_match_evidence(
-            symbol, continuous_rows, candidates, histories, not_found, failures, no_data
+            symbol, continuous_rows, candidates, histories, not_found, failures, no_data,
+            lifecycle["eligible_candidates_by_date"], lifecycle["metadata_by_code"],
         ))
         confirmed_days = sum(row["mapping_status"] == "confirmed" for row in product_observations)
         manifest["products"][symbol] = {
@@ -616,7 +663,8 @@ def build_all(
             "continuous_rows_available": len(all_continuous_rows),
             "continuous_rows_in_range": len(continuous_rows),
             "candidate_contracts": len(candidates),
-            "candidate_requests_completed": len(candidates) - len(failures) - len(no_data),
+            "candidate_contract_codes": candidates,
+            "candidate_requests_completed": len(candidates) - len(unavailable),
             "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
             "not_found_contract_codes": sorted(not_found),
@@ -624,6 +672,14 @@ def build_all(
             "no_data_contract_codes": sorted(no_data),
             "no_data_details": sorted(no_data_details, key=lambda item: item["contract"]),
             "failed_contracts": sorted(failures),
+            "candidate_eligibility": {
+                "metadata_source": lifecycle["metadata_source"],
+                "eligible_candidate_days": sum(len(v) for v in lifecycle["eligible_candidates_by_date"].values()),
+                "excluded_candidate_days": len(lifecycle["exclusions"]),
+                "metadata_errors_by_date": lifecycle["metadata_errors_by_date"],
+                "exclusions": lifecycle["exclusions"],
+                "contract_lifecycle": lifecycle["metadata_by_code"],
+            },
             "confirmed_days": confirmed_days,
             "confirmed_coverage_ratio": round(confirmed_days / len(continuous_rows), 6),
             "mapping_coverage_complete": confirmed_days == len(continuous_rows),
@@ -638,7 +694,12 @@ def build_all(
         symbol for symbol, item in manifest["products"].items()
         if item.get("confirmed_days", 0) == 0
     ]
+    metadata_error_count = sum(
+        len(item.get("candidate_eligibility", {}).get("metadata_errors_by_date", {}))
+        for item in manifest["products"].values()
+    )
     manifest["failed_candidate_requests"] = len(all_failures)
+    manifest["unavailable_candidate_requests"] = len(all_unavailable)
     manifest["no_data_candidate_requests"] = sum(
         item.get("no_data_contracts", 0) for item in manifest["products"].values()
     )
@@ -648,22 +709,21 @@ def build_all(
         for detail in item.get("no_data_details", [])
     ]
     manifest["products_without_confirmed_mappings"] = products_without_confirmed_mappings
-    manifest["source_requests_complete"] = (
-        not all_failures and manifest["no_data_candidate_requests"] == 0
-    )
+    manifest["metadata_error_days"] = metadata_error_count
+    manifest["source_requests_complete"] = not all_unavailable and metadata_error_count == 0
     manifest["every_product_has_confirmed_mapping"] = not products_without_confirmed_mappings
-    manifest["failure_examples"] = all_failures[:100]
+    manifest["failure_examples"] = all_unavailable[:100]
     manifest["failure_details"] = failure_details[:100]
     manifest["outputs_written"] = False
 
-    # An empty Sina payload is not proof that a candidate contract does not
-    # exist. It cannot be excluded from the uniqueness check, so fail closed
-    # exactly as for a failed candidate request.
-    if all_failures or manifest["no_data_candidate_requests"] or products_without_confirmed_mappings:
+    # Every requested candidate is exchange-confirmed as tradable on at least
+    # one target date. A missing/invalid Sina response is therefore a source
+    # failure, never proof that the candidate can be ignored.
+    if all_unavailable or metadata_error_count or products_without_confirmed_mappings:
         _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
         raise RuntimeError(
-            f"历史映射未通过完整性检查：候选请求失败 {len(all_failures)} 个，"
-            f"无日线数据候选 {manifest['no_data_candidate_requests']} 个，"
+            f"历史映射未通过完整性检查：不可用候选 {len(all_unavailable)} 个，"
+            f"交易所合约元数据异常日期 {metadata_error_count} 个，"
             f"没有任何确认映射的品种 {products_without_confirmed_mappings}；"
             "已保存诊断 manifest，未覆盖已有观察表、换月事件表和匹配证据"
         )
@@ -703,9 +763,13 @@ def build_all(
         key=lambda row: (row["symbol"], row["trade_date"]),
     )
     events = derive_rollover_events(merged)
+    generated_observation_keys = {
+        (row["trade_date"], row["symbol"]) for row in generated_observations
+    }
     evidence_by_key = {
         (row["trade_date"], row["symbol"], row["candidate_contract"]): row
         for row in existing_evidence
+        if (row["trade_date"], row["symbol"]) not in generated_observation_keys
     }
     for row in generated_evidence:
         key = (row["trade_date"], row["symbol"], row["candidate_contract"])
