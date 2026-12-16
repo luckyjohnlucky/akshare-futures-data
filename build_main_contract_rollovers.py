@@ -136,10 +136,26 @@ def load_continuous_bars(path: Path, symbol: str) -> list[dict[str, Any]]:
 
 def _is_invalid_contract_error(exc: Exception) -> bool:
     # Only AKShare's explicit invalid-symbol response is treated as an
-    # expected absent contract. KeyError is ambiguous: it can indicate an
-    # empty Sina payload, but it can also signal a parser/schema regression.
-    # Fail closed and retry KeyError rather than silently excluding a candidate.
+    # expected absent contract.
     return type(exc).__name__ == "InvalidParameterError"
+
+
+def _is_empty_sina_daily_response_error(exc: Exception) -> bool:
+    """Recognize only AKShare's known empty-payload column-selection KeyError.
+
+    AKShare 1.20.78 selects all eight renamed daily fields unconditionally.
+    When Sina returns an empty JSON payload, pandas raises this specific
+    KeyError. Other KeyErrors remain retryable failures.
+    """
+    if not isinstance(exc, KeyError):
+        return False
+    message = str(exc)
+    expected_fields = ("date", "open", "high", "low", "close", "volume", "hold", "settle")
+    return (
+        "None of [Index([" in message
+        and all(f"'{field}'" in message or f'"{field}"' in message for field in expected_fields)
+        and "are in the [columns]" in message
+    )
 
 
 def fetch_one_contract(
@@ -166,6 +182,8 @@ def fetch_one_contract(
         except Exception as exc:
             if _is_invalid_contract_error(exc):
                 return code, "not_found", None, None
+            if _is_empty_sina_daily_response_error(exc):
+                return code, "no_data", None, "AKShare daily endpoint returned an empty Sina payload"
             if attempt < retries:
                 time.sleep(retry_delay * attempt)
             else:
@@ -281,10 +299,12 @@ def build_daily_match_evidence(
     contract_histories: dict[str, pd.DataFrame],
     not_found_contracts: list[str] | None = None,
     failed_contracts: list[str] | None = None,
+    no_data_contracts: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Persist every candidate comparison needed to independently audit a mapping."""
     not_found = set(not_found_contracts or [])
     failed = set(failed_contracts or [])
+    no_data = set(no_data_contracts or [])
     evidence: list[dict[str, Any]] = []
     for continuous in continuous_rows:
         day = continuous["trade_date"]
@@ -293,6 +313,7 @@ def build_daily_match_evidence(
             frame = contract_histories.get(code)
             request_status = (
                 "failed" if code in failed else
+                "no_data" if code in no_data else
                 "not_found" if code in not_found else
                 "success" if frame is not None else "unknown"
             )
@@ -546,6 +567,7 @@ def build_all(
         candidates = candidate_contract_codes(prefix, exchange, max(2000, min(years) - 1), max(years) + 1)
         histories: dict[str, pd.DataFrame] = {}
         not_found: list[str] = []
+        no_data: list[str] = []
         failures: list[str] = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {
@@ -558,6 +580,9 @@ def build_all(
                     histories[code] = frame
                 elif status == "not_found":
                     not_found.append(code)
+                elif status == "no_data":
+                    no_data.append(code)
+                    LOGGER.warning("%s %s returned an empty Sina daily payload; recorded as no_data", symbol, code)
                 else:
                     failures.append(code)
                     failure_details.append({
@@ -573,7 +598,7 @@ def build_all(
         )
         generated_observations.extend(product_observations)
         generated_evidence.extend(build_daily_match_evidence(
-            symbol, continuous_rows, candidates, histories, not_found, failures
+            symbol, continuous_rows, candidates, histories, not_found, failures, no_data
         ))
         confirmed_days = sum(row["mapping_status"] == "confirmed" for row in product_observations)
         manifest["products"][symbol] = {
@@ -585,6 +610,8 @@ def build_all(
             "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
             "not_found_contract_codes": sorted(not_found),
+            "no_data_contracts": len(no_data),
+            "no_data_contract_codes": sorted(no_data),
             "failed_contracts": sorted(failures),
             "confirmed_days": confirmed_days,
             "confirmed_coverage_ratio": round(confirmed_days / len(continuous_rows), 6),
