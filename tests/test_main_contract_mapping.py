@@ -8,21 +8,23 @@ import build_main_contract_rollovers as module
 
 
 class ContractCodeEnumerationTests(unittest.TestCase):
-    def test_dce_and_shfe_use_four_digit_year_month(self):
+    def test_all_supported_exchanges_use_four_digit_year_month(self):
         self.assertEqual(
             module.candidate_contract_codes("V", "DCE", 2025, 2025)[:2],
             ["V2501", "V2502"],
         )
         self.assertIn("RB2512", module.candidate_contract_codes("RB", "SHFE", 2025, 2025))
-
-    def test_czce_uses_one_digit_year_month_and_deduplicates_decades(self):
         self.assertEqual(
             module.candidate_contract_codes("TA", "CZCE", 2025, 2025)[:2],
-            ["TA501", "TA502"],
+            ["TA2501", "TA2502"],
         )
+        self.assertIn("TA2612", module.candidate_contract_codes("TA", "CZCE", 2026, 2026))
+
+    def test_czce_years_do_not_collapse_to_one_digit(self):
         codes = module.candidate_contract_codes("TA", "CZCE", 2017, 2027)
-        self.assertEqual(len(codes), 120)
-        self.assertIn("TA701", codes)
+        self.assertEqual(len(codes), 132)
+        self.assertIn("TA1701", codes)
+        self.assertIn("TA2701", codes)
 
 
 class DailyMappingTests(unittest.TestCase):
@@ -157,7 +159,7 @@ class FetchHandlingTests(unittest.TestCase):
 class BuildAllTests(unittest.TestCase):
     EXPECTED_CONTRACTS = {
         "V0": "V2601", "PP0": "PP2601", "L0": "L2601",
-        "TA0": "TA601", "MA0": "MA601", "SA0": "SA601", "FG0": "FG601",
+        "TA0": "TA2601", "MA0": "MA2601", "SA0": "SA2601", "FG0": "FG2601",
         "RB0": "RB2601", "HC0": "HC2601",
     }
 
