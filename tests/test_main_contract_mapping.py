@@ -168,11 +168,12 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertIn("KeyError", error)
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 2)
 
-    def test_empty_dataframe_is_expected_not_found(self):
+    def test_empty_dataframe_is_no_data_not_proof_of_absent_contract(self):
         fake = Mock()
         fake.futures_zh_daily_sina.return_value = pd.DataFrame()
         code, status, frame, error = module.fetch_one_contract("RB2602", fake)
-        self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
+        self.assertEqual((code, status, frame), ("RB2602", "no_data", None))
+        self.assertIn("returned no rows", error)
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
     def test_known_empty_sina_payload_keyerror_is_recorded_as_no_data(self):
