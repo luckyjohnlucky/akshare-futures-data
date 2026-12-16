@@ -763,13 +763,11 @@ def build_all(
         key=lambda row: (row["symbol"], row["trade_date"]),
     )
     events = derive_rollover_events(merged)
-    generated_observation_keys = {
-        (row["trade_date"], row["symbol"]) for row in generated_observations
-    }
+    # Preserve all prior evidence rows. New lifecycle-aware rows replace only
+    # matching candidate keys; legacy evidence for other candidate keys remains.
     evidence_by_key = {
         (row["trade_date"], row["symbol"], row["candidate_contract"]): row
         for row in existing_evidence
-        if (row["trade_date"], row["symbol"]) not in generated_observation_keys
     }
     for row in generated_evidence:
         key = (row["trade_date"], row["symbol"], row["candidate_contract"])
@@ -778,17 +776,25 @@ def build_all(
         evidence_by_key.values(),
         key=lambda row: (row["symbol"], row["trade_date"], row["candidate_contract"]),
     )
-    evidence_counts: dict[tuple[str, str], int] = {}
+    evidence_counts: dict[tuple[str, str], dict[str, int]] = {}
     for evidence_row in merged_evidence:
         key = (evidence_row["trade_date"], evidence_row["symbol"])
-        evidence_counts[key] = evidence_counts.get(key, 0) + 1
+        counts = evidence_counts.setdefault(key, {"eligible": 0, "legacy": 0})
+        if evidence_row.get("candidate_eligibility_status") == "eligible":
+            counts["eligible"] += 1
+        elif not evidence_row.get("candidate_eligibility_status"):
+            counts["legacy"] += 1
     expected_evidence_days = {
         (row["trade_date"], row["symbol"]): int(row["candidate_count"])
         for row in merged
     }
     covered_evidence_days = {
         key for key, expected_count in expected_evidence_days.items()
-        if evidence_counts.get(key, 0) == expected_count
+        if (
+            evidence_counts.get(key, {}).get("eligible", 0)
+            if evidence_counts.get(key, {}).get("eligible", 0) > 0
+            else evidence_counts.get(key, {}).get("legacy", 0)
+        ) == expected_count
     }
     uncovered_evidence_days = set(expected_evidence_days) - covered_evidence_days
     manifest["match_evidence"] = {
