@@ -287,7 +287,8 @@ class BuildAllTests(unittest.TestCase):
             previous_observations = observations.read_bytes()
             previous_rollovers = rollovers.read_bytes()
             evidence = Path(directory) / module.MATCH_EVIDENCE_PATH.name
-            evidence.write_text("previous evidence\\n", encoding="utf-8")
+            with evidence.open("w", encoding="utf-8-sig", newline="") as handle:
+                csv.DictWriter(handle, fieldnames=module.MATCH_EVIDENCE_FIELDS).writeheader()
             previous_evidence = evidence.read_bytes()
             with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
                 module.build_all(
