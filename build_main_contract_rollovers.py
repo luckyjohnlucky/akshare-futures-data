@@ -593,8 +593,9 @@ def build_all(
                     LOGGER.error("%s %s fetch failed: %s", symbol, code, error)
 
         all_failures.extend(f"{symbol}:{code}" for code in failures)
+        unavailable_candidates = sorted(set(failures + no_data))
         product_observations = build_daily_observations(
-            symbol, continuous_rows, histories, len(candidates), failures
+            symbol, continuous_rows, histories, len(candidates), unavailable_candidates
         )
         generated_observations.extend(product_observations)
         generated_evidence.extend(build_daily_match_evidence(
@@ -606,7 +607,7 @@ def build_all(
             "continuous_rows_available": len(all_continuous_rows),
             "continuous_rows_in_range": len(continuous_rows),
             "candidate_contracts": len(candidates),
-            "candidate_requests_completed": len(candidates) - len(failures),
+            "candidate_requests_completed": len(candidates) - len(failures) - len(no_data),
             "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
             "not_found_contract_codes": sorted(not_found),
@@ -628,20 +629,28 @@ def build_all(
         if item.get("confirmed_days", 0) == 0
     ]
     manifest["failed_candidate_requests"] = len(all_failures)
+    manifest["no_data_candidate_requests"] = sum(
+        item.get("no_data_contracts", 0) for item in manifest["products"].values()
+    )
     manifest["products_without_confirmed_mappings"] = products_without_confirmed_mappings
-    manifest["source_requests_complete"] = not all_failures
+    manifest["source_requests_complete"] = (
+        not all_failures and manifest["no_data_candidate_requests"] == 0
+    )
     manifest["every_product_has_confirmed_mapping"] = not products_without_confirmed_mappings
     manifest["failure_examples"] = all_failures[:100]
     manifest["failure_details"] = failure_details[:100]
     manifest["outputs_written"] = False
 
-    # Never merge or replace observations after a failed candidate request.
-    if all_failures or products_without_confirmed_mappings:
+    # An empty Sina payload is not proof that a candidate contract does not
+    # exist. It cannot be excluded from the uniqueness check, so fail closed
+    # exactly as for a failed candidate request.
+    if all_failures or manifest["no_data_candidate_requests"] or products_without_confirmed_mappings:
         _write_json_atomic(output_dir / MANIFEST_PATH.name, manifest)
         raise RuntimeError(
             f"历史映射未通过完整性检查：候选请求失败 {len(all_failures)} 个，"
+            f"无日线数据候选 {manifest['no_data_candidate_requests']} 个，"
             f"没有任何确认映射的品种 {products_without_confirmed_mappings}；"
-            "已保存诊断 manifest，未覆盖已有观察表和换月事件表"
+            "已保存诊断 manifest，未覆盖已有观察表、换月事件表和匹配证据"
         )
 
     existing_by_key = {(row["trade_date"], row["symbol"]): row for row in existing}
