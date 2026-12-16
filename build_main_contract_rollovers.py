@@ -85,10 +85,9 @@ def candidate_contract_codes(prefix: str, exchange: str, start_year: int, end_ye
     codes: set[str] = set()
     for year in range(start_year, end_year + 1):
         for month in range(1, 13):
-            if exchange == "CZCE":
-                # Zhengzhou uses one year digit plus two delivery-month digits.
-                code = f"{prefix}{year % 10}{month:02d}"
-            elif exchange in {"DCE", "SHFE"}:
+            if exchange in {"CZCE", "DCE", "SHFE"}:
+                # Sina's real-contract daily API uses a four-digit year-month
+                # symbol for all three exchanges, including CZCE.
                 code = f"{prefix}{year % 100:02d}{month:02d}"
             else:
                 raise ValueError(f"Unsupported exchange: {exchange}")
