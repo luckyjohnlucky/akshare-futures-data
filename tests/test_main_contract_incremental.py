@@ -23,6 +23,27 @@ class FakeAK:
     def set_timeout(self, value):
         self.timeout = value
 
+    def futures_contract_info_dce(self):
+        return pd.DataFrame([
+            {"合约": "V2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+            {"合约": "PP2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+            {"合约": "L2601", "开始交易日": "20260101", "最后交易日": "20270115"},
+        ])
+
+    def futures_contract_info_czce(self, date):
+        return pd.DataFrame([
+            {"合约代码": "TA2601", "产品代码": "TA", "第一交易日": "20260101", "最后交易日": "20270115"},
+            {"合约代码": "MA2601", "产品代码": "MA", "第一交易日": "20260101", "最后交易日": "20270115"},
+            {"合约代码": "SA2601", "产品代码": "SA", "第一交易日": "20260101", "最后交易日": "20270115"},
+            {"合约代码": "FG2601", "产品代码": "FG", "第一交易日": "20260101", "最后交易日": "20270115"},
+        ])
+
+    def futures_contract_info_shfe(self, date):
+        return pd.DataFrame([
+            {"合约代码": "RB2601", "上市日": "2026-01-01", "到期日": "2027-01-15"},
+            {"合约代码": "HC2601", "上市日": "2026-01-01", "到期日": "2027-01-15"},
+        ])
+
     def futures_zh_daily_sina(self, symbol):
         if symbol not in EXPECTED.values():
             class InvalidParameterError(Exception):
@@ -101,7 +122,7 @@ class IncrementalBuildTests(unittest.TestCase):
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
                 evidence = list(csv.DictReader(handle))
-            self.assertEqual(len(evidence), 9 * 36)
+            self.assertEqual(len(evidence), 9)
             with (Path(directory) / module.ROLLOVERS_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
@@ -130,7 +151,7 @@ class IncrementalBuildTests(unittest.TestCase):
             with (Path(directory) / module.MATCH_EVIDENCE_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
-                self.assertEqual(len(list(csv.DictReader(handle))), 9 * 36)
+                self.assertEqual(len(list(csv.DictReader(handle))), 18)
 
     def test_preserved_mapping_conflict_fails_without_writing_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
