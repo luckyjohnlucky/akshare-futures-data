@@ -65,7 +65,7 @@ def normalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
         if prefix.lower() != product or exchange.upper() != expected_exchange:
             raise ValueError(f"dominant contract does not match product/exchange: {product!r} -> {source_contract!r}")
         expected_continuous = f"{product}8888.{expected_exchange}"
-        if continuous.lower() != expected_continuous:
+        if continuous.lower() != expected_continuous.lower()
             raise ValueError(f"unexpected continuous instrument for {product}: {continuous!r}; expected {expected_continuous!r}")
         key = (trade_date, symbol)
         if key in seen:
