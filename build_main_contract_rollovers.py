@@ -126,12 +126,11 @@ def load_continuous_bars(path: Path, symbol: str) -> list[dict[str, Any]]:
 
 
 def _is_invalid_contract_error(exc: Exception) -> bool:
-    # AKShare raises InvalidParameterError for some invalid symbols. For an
-    # unlisted month, its daily parser can also raise KeyError when Sina returns
-    # an empty JSON array and the expected columns therefore do not exist.
-    # A product-level confirmed-match guard below prevents a source/schema
-    # failure from being mistaken for a successful historical reconstruction.
-    return type(exc).__name__ in {"InvalidParameterError", "KeyError"}
+    # Only AKShare's explicit invalid-symbol response is treated as an
+    # expected absent contract. KeyError is ambiguous: it can indicate an
+    # empty Sina payload, but it can also signal a parser/schema regression.
+    # Fail closed and retry KeyError rather than silently excluding a candidate.
+    return type(exc).__name__ == "InvalidParameterError"
 
 
 def fetch_one_contract(
@@ -415,6 +414,7 @@ def build_all(
         "products": {},
     }
     all_failures: list[str] = []
+    failure_details: list[dict[str, str]] = []
 
     for symbol, (prefix, exchange) in PRODUCTS.items():
         continuous_path = output_dir / f"{symbol}_daily_bars.csv"
@@ -450,6 +450,11 @@ def build_all(
                     not_found.append(code)
                 else:
                     failures.append(code)
+                    failure_details.append({
+                        "symbol": symbol,
+                        "contract": code,
+                        "error": error or "unknown fetch error",
+                    })
                     LOGGER.error("%s %s fetch failed: %s", symbol, code, error)
 
         all_failures.extend(f"{symbol}:{code}" for code in failures)
@@ -466,6 +471,7 @@ def build_all(
             "candidate_requests_completed": len(candidates) - len(failures),
             "contract_histories_found": len(histories),
             "not_found_contracts": len(not_found),
+            "not_found_contract_codes": sorted(not_found),
             "failed_contracts": sorted(failures),
             "confirmed_days": confirmed_days,
             "confirmed_coverage_ratio": round(confirmed_days / len(continuous_rows), 6),
@@ -486,6 +492,7 @@ def build_all(
     manifest["source_requests_complete"] = not all_failures
     manifest["every_product_has_confirmed_mapping"] = not products_without_confirmed_mappings
     manifest["failure_examples"] = all_failures[:100]
+    manifest["failure_details"] = failure_details[:100]
     manifest["outputs_written"] = False
 
     # Never merge or replace observations after a failed candidate request.
