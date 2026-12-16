@@ -189,3 +189,24 @@ All tests use temporary directories and Mocks, do not access the real network, d
 ## Evidence Status Convention
 
 Statements in this README are tagged **confirmed** (verified against code, configuration, or data) or **unverified** (no reproducible evidence). Unverified claims are never upgraded to confirmed without new evidence.
+
+## BigQuant Historical Main-Contract Mapping Import (Experimental)
+
+The optional `import_bigquant_main_contracts.py` imports a CSV export of BigQuant's `cn_future_dominant` dataset. It expects `date,instrument,dominant,product_code` and writes separate `bigquant_main_contract_*` outputs. It does not overwrite the existing AKShare six-field matching outputs or routine collection files.
+
+Example query in BigQuant:
+
+```sql
+SELECT date, instrument, dominant, product_code
+FROM cn_future_dominant
+WHERE product_code IN ('rb', 'hc', 'ta')
+ORDER BY product_code, date
+```
+
+After exporting the result as CSV:
+
+```bash
+python import_bigquant_main_contracts.py --input /path/to/cn_future_dominant.csv
+```
+
+The importer preserves exchange-qualified source codes (for example `rb2705.SHF`) and emits a display code (`RB2705`). CZCE's three-digit delivery notation (for example `TA701`) is preserved without guessing its century. Changes in partial exports are observation bounds only, not exact rollover dates. Rows are labelled `source_provided`, not independently exchange-verified. This route remains experimental until sample rows are cross-checked against the project's market data and exchange records.
