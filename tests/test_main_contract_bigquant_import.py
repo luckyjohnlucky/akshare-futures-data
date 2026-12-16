@@ -22,6 +22,11 @@ class BigQuantImportTests(unittest.TestCase):
         row = module.normalize_rows([self.row(product="v", contract="v2701.DCE", instrument="v8888.DCE")])[0]
         self.assertEqual(row["symbol"], "V0")
 
+    def test_accepts_pvc_alias_with_native_v_contract_code(self):
+        row = module.normalize_rows([self.row(product="pvc", contract="v2701.DCE", instrument="v8888.DCE")])[0]
+        self.assertEqual(row["symbol"], "V0")
+        self.assertEqual(row["main_contract"], "V2701")
+
     def test_rejects_duplicate_product_date(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             module.normalize_rows([self.row(), self.row()])
