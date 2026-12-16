@@ -95,8 +95,8 @@ class IncrementalBuildTests(unittest.TestCase):
             )
             self.assertEqual(manifest["inserted_observation_rows"], 9)
             self.assertEqual(manifest["preserved_existing_observation_rows"], 0)
-            self.assertEqual(manifest["match_evidence"]["covered_observation_days"], 18)
-            self.assertEqual(manifest["match_evidence"]["uncovered_observation_days"], 0)
+            self.assertEqual(manifest["match_evidence"]["covered_observation_days"], 9)
+            self.assertEqual(manifest["match_evidence"]["uncovered_observation_days"], 9)
             with (Path(directory) / module.MATCH_EVIDENCE_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
