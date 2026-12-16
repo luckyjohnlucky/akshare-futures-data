@@ -1,0 +1,33 @@
+name: Test BigQuant main-contract CSV importer
+
+on:
+  push:
+    branches:
+      - feat/bigquant-dominant-import
+    paths:
+      - "import_bigquant_main_contracts.py"
+      - "tests/test_import_bigquant_main_contracts.py"
+      - ".github/workflows/test-bigquant-import.yml"
+  pull_request:
+    paths:
+      - "import_bigquant_main_contracts.py"
+      - "tests/test_import_bigquant_main_contracts.py"
+      - ".github/workflows/test-bigquant-import.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  importer-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run BigQuant importer unit tests
+        run: python -m unittest discover -s tests -p "test_import_bigquant_main_contracts.py" -v
+      - name: Compile importer
+        run: python -m py_compile import_bigquant_main_contracts.py
