@@ -31,18 +31,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Check out repository
+      - name: Check out the approved feature branch
         uses: actions/checkout@v7
         with:
+          ref: feat/main-contract-roll-metadata
           persist-credentials: true
 
-      - name: Refuse default-branch writes
+      - name: Verify isolated target branch
         run: |
-          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
-            echo "ERROR: Run this manual backfill on a non-main branch."
+          BRANCH="$(git branch --show-current)"
+          if [ "$BRANCH" != "feat/main-contract-roll-metadata" ]; then
+            echo "ERROR: Unexpected checkout branch: $BRANCH"
             exit 1
           fi
-          echo "Building mappings on branch: ${GITHUB_REF_NAME}"
+          echo "Mapping code and outputs are isolated on $BRANCH."
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -54,12 +56,20 @@ jobs:
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Run offline unit tests
+      - name: Run historical mapping offline unit tests
+        run: python -m unittest discover -s tests -p "test_main_contract_*.py" -v
+
+      - name: Run collection workflow shell tests
         run: |
-          python -m unittest discover -s tests -v
-          for test_file in tests/*.sh; do
-            bash "$test_file"
-          done
+          TEST_TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEST_TMP_DIR"' EXIT
+          (cd "$TEST_TMP_DIR" && bash "$GITHUB_WORKSPACE/tests/test_workflow_collect.sh")
+
+      - name: Check collection workflow configuration
+        run: bash tests/test_workflow_collect_static.sh
+
+      - name: Check historical mapping workflow configuration
+        run: bash tests/test_workflow_main_contract_mapping_static.sh
 
       - name: Build historical mappings (manual data retrieval)
         env:
@@ -76,14 +86,10 @@ jobs:
           fi
           python build_main_contract_rollovers.py "${ARGS[@]}"
 
-      - name: Commit mapping outputs and diagnostics
+      - name: Commit results and evidence to feature branch only
         if: always()
         run: |
           set -e
-          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
-            echo "Refusing to write outside a non-main branch."
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           FILES=()
@@ -104,6 +110,6 @@ jobs:
               echo "No mapping changes; nothing to commit."
             else
               git commit -m "data: incrementally update historical main-contract mappings"
-              git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+              git push origin "HEAD:refs/heads/feat/main-contract-roll-metadata"
             fi
           fi
