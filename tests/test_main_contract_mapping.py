@@ -230,7 +230,7 @@ class BuildAllTests(unittest.TestCase):
                     **values, "quality_status": "valid",
                 })
 
-    def _fake_ak(self, failing_code=None):
+    def _fake_ak(self, failing_code=None, no_data_code=None):
         expected = self.EXPECTED_CONTRACTS
 
         class FakeAK:
@@ -243,6 +243,10 @@ class BuildAllTests(unittest.TestCase):
             def futures_zh_daily_sina(self, symbol):
                 if symbol == failing_code:
                     raise RuntimeError("simulated network failure")
+                if symbol == no_data_code:
+                    raise KeyError(
+                        "None of [Index(['date', 'open', 'high', 'low', 'close', 'volume', 'hold', 'settle'], dtype='str')] are in the [columns]"
+                    )
                 if symbol not in expected.values():
                     class InvalidParameterError(Exception):
                         pass
@@ -334,6 +338,38 @@ class BuildAllTests(unittest.TestCase):
                 {name: path.read_bytes() for name, path in paths.items()},
                 before,
             )
+
+    def test_no_data_candidate_fails_closed_and_preserves_all_outputs(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_daily_inputs(directory)
+            root = Path(directory)
+            paths = [
+                root / "main_contract_observations.csv",
+                root / "main_contract_rollovers.csv",
+                root / module.MATCH_EVIDENCE_PATH.name,
+            ]
+            for path in paths:
+                path.write_text("previous content\\n", encoding="utf-8")
+            before = [path.read_bytes() for path in paths]
+
+            with self.assertRaisesRegex(RuntimeError, "无日线数据候选 1 个"):
+                module.build_all(
+                    output_dir=root, workers=1, retries=1,
+                    ak_module=self._fake_ak(no_data_code="V2602"),
+                )
+
+            self.assertEqual([path.read_bytes() for path in paths], before)
+            import json
+            manifest = json.loads(
+                (root / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertFalse(manifest["source_requests_complete"])
+            self.assertEqual(manifest["no_data_candidate_requests"], 1)
+            self.assertEqual(manifest["products"]["V0"]["no_data_contract_codes"], ["V2602"])
+            self.assertFalse(manifest["outputs_written"])
 
     def test_source_failure_does_not_overwrite_previous_outputs(self):
         import tempfile
