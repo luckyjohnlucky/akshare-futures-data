@@ -148,9 +148,21 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
-    def test_empty_sina_history_key_error_is_expected_not_found(self):
+    def test_key_error_is_retried_and_reported_as_failure(self):
         fake = Mock()
         fake.futures_zh_daily_sina.side_effect = KeyError("empty history has no columns")
+        code, status, frame, error = module.fetch_one_contract(
+            "RB2602", fake, retries=2, retry_delay=0
+        )
+        self.assertEqual(code, "RB2602")
+        self.assertEqual(status, "failed")
+        self.assertIsNone(frame)
+        self.assertIn("KeyError", error)
+        self.assertEqual(fake.futures_zh_daily_sina.call_count, 2)
+
+    def test_empty_dataframe_is_expected_not_found(self):
+        fake = Mock()
+        fake.futures_zh_daily_sina.return_value = pd.DataFrame()
         code, status, frame, error = module.fetch_one_contract("RB2602", fake)
         self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
@@ -201,7 +213,9 @@ class BuildAllTests(unittest.TestCase):
                 if symbol == failing_code:
                     raise RuntimeError("simulated network failure")
                 if symbol not in expected.values():
-                    raise KeyError("empty contract history")
+                    class InvalidParameterError(Exception):
+                        pass
+                    raise InvalidParameterError("no such contract")
                 return pd.DataFrame([{
                     "date": "2026-12-15",
                     "open": 100, "high": 105, "low": 98, "close": 103,
