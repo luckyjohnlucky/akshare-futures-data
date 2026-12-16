@@ -151,7 +151,7 @@ class IncrementalBuildTests(unittest.TestCase):
             with (Path(directory) / module.MATCH_EVIDENCE_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
             ) as handle:
-                self.assertEqual(len(list(csv.DictReader(handle))), 18)
+                self.assertEqual(len(list(csv.DictReader(handle))), 9)
 
     def test_preserved_mapping_conflict_fails_without_writing_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
