@@ -13,6 +13,7 @@ All data comes from AKShare, backed by Sina Finance HTTP endpoints.
 | Minute bars | `ak.futures_zh_minute_sina(symbol=symbol, period="1")` | `output/{symbol}_minute_bars.csv` |
 | Daily bars | `ak.futures_zh_daily_sina(symbol=symbol)` | `output/{symbol}_daily_bars.csv` |
 | H11061 index daily | `ak.futures_index_ccidx(symbol='中证商品期货指数')` | `output/H11061_index_daily.csv` |
+| Main-contract mapping | `ak.futures_main_contract_sina(symbol=exchange)` for DCE/CZCE/SHFE | `output/main_contract_rollovers.csv` |
 
 AKShare version requirement: `>=1.20,<2.0` (from `requirements.txt`).
 
@@ -142,3 +143,95 @@ in either window.
 
 Future modules (API, metrics, reporting) added to this repository must implement
 this filtering at their data intake points and provide corresponding tests.
+
+## Main-contract mapping and rollover events
+
+The repository keeps three separate data layers:
+
+1. Existing continuous daily/minute bars remain unchanged.
+2. Current exchange-level snapshots are stored separately as
+   `output/main_contract_snapshot_observations.csv`.
+3. Historical daily mappings and rollover events are stored as
+   `output/main_contract_observations.csv` and
+   `output/main_contract_rollovers.csv`.
+
+### Current main-contract snapshots
+
+The independent collector `fetch_main_contracts.py` requests the current main-contract
+list for DCE, CZCE and SHFE through AKShare's `futures_main_contract_sina` interface.
+It maps returned real contract codes to the nine continuous symbols by product prefix.
+AKShare versions through 1.20.64 return a comma-separated string; 1.20.65 and later
+return a DataFrame. Both formats are supported.
+
+Output: `output/main_contract_snapshot_observations.csv`
+
+These timestamped snapshots are useful as current observations, but their
+`observed_at` value is not the actual exchange rollover date. The first snapshot is
+a baseline; later changes only establish that a change was first observed at that time.
+
+### Historical daily contract mapping
+
+Run `python build_main_contract_rollovers.py` to reconstruct historical mappings
+from the existing nine continuous daily-bar CSVs. This script is deliberately separate
+from the ordinary market-data collector and is only exposed through a manual
+`workflow_dispatch` workflow.
+
+The builder:
+
+- Enumerates candidate delivery-month contracts for each product, including expired
+  contracts. DCE/SHFE use four-digit year-month codes; CZCE uses its three-digit
+  year-month convention.
+- Retrieves each candidate's historical daily bars through
+  `ak.futures_zh_daily_sina(symbol=contract)`.
+- CZCE contract codes use a one-digit year and are reused every ten years. Candidate
+  codes are deduplicated; if Sina does not retain an older reused-code segment, those
+  dates remain unmatched rather than being assigned a guessed contract. Per-product
+  coverage ratios in the manifest expose this limitation.
+- Compares the continuous bar with each real contract bar on the same trading date
+  using all six fields: `open`, `high`, `low`, `close`, `volume`, and
+  `open_interest` (AKShare contract field `hold`).
+- Confirms a mapping only when exactly one real contract matches all six fields.
+  It does not infer the contract from open-interest rank alone.
+
+Output: `output/main_contract_observations.csv`
+
+Fields:
+
+- `trade_date`, `symbol`, `main_contract`
+- `mapping_status`: `confirmed`, `ambiguous`, `unmatched`,
+  `incomplete_source`, `invalid_continuous_bar`, or
+  `insufficient_continuous_data`
+- `matched_contract_count`, `matched_contracts`, `matched_fields`
+- `candidate_count`, `successful_candidate_count`, `failed_candidate_count`
+- `source`, `notes`
+
+If any candidate request fails, the mapping is marked `incomplete_source`; the
+builder does not claim uniqueness. A failed run writes
+`output/main_contract_mapping_manifest.json` for diagnosis but does not overwrite
+previous observation or event CSVs. The manifest separates
+`source_requests_complete` from `mapping_coverage_complete`, reports each
+product's confirmed-day coverage ratio, and records whether outputs were written.
+A successful source download can still produce partial mapping coverage; those
+unmatched dates remain explicit rather than being guessed.
+
+### Rollover event table
+
+Output: `output/main_contract_rollovers.csv`
+
+Fields:
+
+- `symbol`, `previous_contract`, `new_contract`
+- `rollover_trade_date`, `rollover_status`
+- `lower_bound_trade_date`, `upper_bound_trade_date`
+- `unknown_observation_days`, `detection_method`, `source`
+
+A rollover date is `confirmed` only when the old and new contracts are uniquely
+matched on adjacent trading-day observations. If one or more intervening dates cannot
+be mapped, the event is `bounded`: `rollover_trade_date` remains blank and the
+last confirmed old-contract date / first confirmed new-contract date are retained as
+bounds. No date is guessed.
+
+The manual historical-mapping workflow does not run on push or on a schedule. Offline
+tests use synthetic fixtures and mocks; they do not call market-data APIs. The existing
+collection workflow remains manually triggered, and the original continuous-bar CSV
+schemas and collection behavior are unchanged.

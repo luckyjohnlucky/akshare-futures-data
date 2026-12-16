@@ -1,0 +1,268 @@
+import csv
+import unittest
+from unittest.mock import Mock
+
+import pandas as pd
+
+import build_main_contract_rollovers as module
+
+
+class ContractCodeEnumerationTests(unittest.TestCase):
+    def test_dce_and_shfe_use_four_digit_year_month(self):
+        self.assertEqual(
+            module.candidate_contract_codes("V", "DCE", 2025, 2025)[:2],
+            ["V2501", "V2502"],
+        )
+        self.assertIn("RB2512", module.candidate_contract_codes("RB", "SHFE", 2025, 2025))
+
+    def test_czce_uses_one_digit_year_month_and_deduplicates_decades(self):
+        self.assertEqual(
+            module.candidate_contract_codes("TA", "CZCE", 2025, 2025)[:2],
+            ["TA501", "TA502"],
+        )
+        codes = module.candidate_contract_codes("TA", "CZCE", 2017, 2027)
+        self.assertEqual(len(codes), 120)
+        self.assertIn("TA701", codes)
+
+
+class DailyMappingTests(unittest.TestCase):
+    def setUp(self):
+        self.continuous = [{
+            "trade_date": "2026-12-14",
+            "quality_status": "valid",
+            "open": "100", "high": "105", "low": "98", "close": "103",
+            "volume": "1200", "open_interest": "4500",
+        }]
+        self.contract = pd.DataFrame([{
+            "trade_date": "2026-12-14",
+            "open": 100.0, "high": 105.0, "low": 98.0, "close": 103.0,
+            "volume": 1200, "hold": 4500,
+        }])
+
+    def test_unique_exact_six_field_match_is_confirmed(self):
+        rows = module.build_daily_observations(
+            "RB0", self.continuous, {"RB2701": self.contract}, 24
+        )
+        self.assertEqual(rows[0]["mapping_status"], "confirmed")
+        self.assertEqual(rows[0]["main_contract"], "RB2701")
+        self.assertEqual(rows[0]["matched_contract_count"], 1)
+
+    def test_multiple_exact_matches_are_ambiguous(self):
+        rows = module.build_daily_observations(
+            "RB0",
+            self.continuous,
+            {"RB2701": self.contract, "RB2705": self.contract.copy()},
+            24,
+        )
+        self.assertEqual(rows[0]["mapping_status"], "ambiguous")
+        self.assertEqual(rows[0]["main_contract"], "")
+        self.assertEqual(rows[0]["matched_contract_count"], 2)
+
+    def test_source_failure_prevents_claiming_unique_mapping(self):
+        rows = module.build_daily_observations(
+            "RB0", self.continuous, {"RB2701": self.contract}, 24, ["RB2705"]
+        )
+        self.assertEqual(rows[0]["mapping_status"], "incomplete_source")
+        self.assertEqual(rows[0]["main_contract"], "")
+        self.assertEqual(rows[0]["matched_contracts"], "RB2701")
+
+    def test_non_matching_bar_is_not_guessed_from_open_interest(self):
+        wrong = self.contract.copy()
+        wrong.loc[0, "close"] = 104
+        rows = module.build_daily_observations(
+            "RB0", self.continuous, {"RB2701": wrong}, 24
+        )
+        self.assertEqual(rows[0]["mapping_status"], "unmatched")
+        self.assertEqual(rows[0]["main_contract"], "")
+
+    def test_invalid_continuous_bar_is_not_mapped(self):
+        row = {**self.continuous[0], "quality_status": "invalid_ohlc"}
+        rows = module.build_daily_observations(
+            "RB0", [row], {"RB2701": self.contract}, 24
+        )
+        self.assertEqual(rows[0]["mapping_status"], "invalid_continuous_bar")
+        self.assertEqual(rows[0]["main_contract"], "")
+
+    def test_missing_match_field_is_not_treated_as_match(self):
+        row = {**self.continuous[0], "open_interest": ""}
+        rows = module.build_daily_observations(
+            "RB0", [row], {"RB2701": self.contract}, 24
+        )
+        self.assertEqual(rows[0]["mapping_status"], "insufficient_continuous_data")
+
+
+class RolloverEventTests(unittest.TestCase):
+    def _row(self, day, contract, status="confirmed"):
+        return {
+            "trade_date": day,
+            "symbol": "RB0",
+            "main_contract": contract if status == "confirmed" else "",
+            "mapping_status": status,
+        }
+
+    def test_adjacent_confirmed_contract_change_has_exact_date(self):
+        rows = [
+            self._row("2026-12-14", "RB2701"),
+            self._row("2026-12-15", "RB2705"),
+        ]
+        events = module.derive_rollover_events(rows)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["rollover_status"], "confirmed")
+        self.assertEqual(events[0]["rollover_trade_date"], "2026-12-15")
+        self.assertEqual(events[0]["previous_contract"], "RB2701")
+        self.assertEqual(events[0]["new_contract"], "RB2705")
+
+    def test_unknown_day_produces_bounded_not_fabricated_date(self):
+        rows = [
+            self._row("2026-12-14", "RB2701"),
+            self._row("2026-12-15", "", "unmatched"),
+            self._row("2026-12-16", "RB2705"),
+        ]
+        events = module.derive_rollover_events(rows)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["rollover_status"], "bounded")
+        self.assertEqual(events[0]["rollover_trade_date"], "")
+        self.assertEqual(events[0]["lower_bound_trade_date"], "2026-12-14")
+        self.assertEqual(events[0]["upper_bound_trade_date"], "2026-12-16")
+        self.assertEqual(events[0]["unknown_observation_days"], 1)
+
+    def test_unknown_gap_with_same_contract_does_not_create_rollover(self):
+        rows = [
+            self._row("2026-12-14", "RB2701"),
+            self._row("2026-12-15", "", "unmatched"),
+            self._row("2026-12-16", "RB2701"),
+        ]
+        self.assertEqual(module.derive_rollover_events(rows), [])
+
+
+class FetchHandlingTests(unittest.TestCase):
+    def test_invalid_contract_code_is_expected_not_found(self):
+        class InvalidParameterError(Exception):
+            pass
+
+        fake = Mock()
+        fake.futures_zh_daily_sina.side_effect = InvalidParameterError("no such contract")
+        code, status, frame, error = module.fetch_one_contract("RB2602", fake)
+        self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
+        self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
+
+    def test_empty_sina_history_key_error_is_expected_not_found(self):
+        fake = Mock()
+        fake.futures_zh_daily_sina.side_effect = KeyError("empty history has no columns")
+        code, status, frame, error = module.fetch_one_contract("RB2602", fake)
+        self.assertEqual((code, status, frame, error), ("RB2602", "not_found", None, None))
+        self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
+
+
+class BuildAllTests(unittest.TestCase):
+    EXPECTED_CONTRACTS = {
+        "V0": "V2601", "PP0": "PP2601", "L0": "L2601",
+        "TA0": "TA601", "MA0": "MA601", "SA0": "SA601", "FG0": "FG601",
+        "RB0": "RB2601", "HC0": "HC2601",
+    }
+
+    def _write_daily_inputs(self, directory):
+        import csv
+        from pathlib import Path
+
+        values = {
+            "open": "100", "high": "105", "low": "98", "close": "103",
+            "volume": "1200", "open_interest": "4500",
+        }
+        for symbol in module.PRODUCTS:
+            path = Path(directory) / f"{symbol}_daily_bars.csv"
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=[
+                        "symbol", "trading_date", "open", "high", "low",
+                        "close", "volume", "open_interest", "quality_status",
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "symbol": symbol, "trading_date": "2026-12-15",
+                    **values, "quality_status": "valid",
+                })
+
+    def _fake_ak(self, failing_code=None):
+        expected = self.EXPECTED_CONTRACTS
+
+        class FakeAK:
+            def __init__(self):
+                self.timeout = None
+
+            def set_timeout(self, value):
+                self.timeout = value
+
+            def futures_zh_daily_sina(self, symbol):
+                if symbol == failing_code:
+                    raise RuntimeError("simulated network failure")
+                if symbol not in expected.values():
+                    raise KeyError("empty contract history")
+                return pd.DataFrame([{
+                    "date": "2026-12-15",
+                    "open": 100, "high": 105, "low": 98, "close": 103,
+                    "volume": 1200, "hold": 4500,
+                }])
+
+        return FakeAK()
+
+    def test_build_all_writes_nine_confirmed_rows_without_network(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_daily_inputs(directory)
+            fake_ak = self._fake_ak()
+            manifest = module.build_all(
+                output_dir=Path(directory), workers=1, retries=1,
+                ak_module=fake_ak,
+            )
+            self.assertEqual(fake_ak.timeout, (10, 30))
+            with (Path(directory) / "main_contract_observations.csv").open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 9)
+            self.assertTrue(all(row["mapping_status"] == "confirmed" for row in rows))
+            self.assertEqual(
+                {row["symbol"]: row["main_contract"] for row in rows},
+                self.EXPECTED_CONTRACTS,
+            )
+            with (Path(directory) / "main_contract_rollovers.csv").open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                self.assertEqual(list(csv.DictReader(handle)), [])
+            self.assertTrue(manifest["complete"])
+            self.assertTrue(manifest["source_requests_complete"])
+            self.assertTrue(manifest["mapping_coverage_complete"])
+            self.assertTrue(manifest["outputs_written"])
+            saved_manifest = json.loads(
+                (Path(directory) / "main_contract_mapping_manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved_manifest["failed_candidate_requests"], 0)
+
+    def test_source_failure_does_not_overwrite_previous_outputs(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_daily_inputs(directory)
+            observations = Path(directory) / "main_contract_observations.csv"
+            rollovers = Path(directory) / "main_contract_rollovers.csv"
+            observations.write_text("previous observations\n", encoding="utf-8")
+            rollovers.write_text("previous events\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "候选请求失败"):
+                module.build_all(
+                    output_dir=Path(directory), workers=1, retries=1,
+                    ak_module=self._fake_ak(failing_code="V2602"),
+                )
+            self.assertEqual(observations.read_text(encoding="utf-8"), "previous observations\n")
+            self.assertEqual(rollovers.read_text(encoding="utf-8"), "previous events\n")
+            self.assertTrue((Path(directory) / "main_contract_mapping_manifest.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

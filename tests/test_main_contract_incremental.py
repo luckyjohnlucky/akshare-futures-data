@@ -1,0 +1,142 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+import pandas as pd
+
+import build_main_contract_rollovers as module
+
+
+EXPECTED = {
+    "V0": "V2601", "PP0": "PP2601", "L0": "L2601",
+    "TA0": "TA601", "MA0": "MA601", "SA0": "SA601", "FG0": "FG601",
+    "RB0": "RB2601", "HC0": "HC2601",
+}
+VALUES = {
+    "open": "100", "high": "105", "low": "98", "close": "103",
+    "volume": "1200", "open_interest": "4500",
+}
+
+
+class FakeAK:
+    def set_timeout(self, value):
+        self.timeout = value
+
+    def futures_zh_daily_sina(self, symbol):
+        if symbol not in EXPECTED.values():
+            raise KeyError("unlisted contract")
+        return pd.DataFrame([
+            {"date": "2026-12-14", "open": 100, "high": 105, "low": 98,
+             "close": 103, "volume": 1200, "hold": 4500},
+            {"date": "2026-12-15", "open": 100, "high": 105, "low": 98,
+             "close": 103, "volume": 1200, "hold": 4500},
+        ])
+
+
+class IncrementalBuildTests(unittest.TestCase):
+    def _prepare(self, directory, prior_contract_override=None):
+        root = Path(directory)
+        for symbol in module.PRODUCTS:
+            path = root / f"{symbol}_daily_bars.csv"
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=[
+                    "symbol", "trading_date", "open", "high", "low", "close",
+                    "volume", "open_interest", "quality_status",
+                ])
+                writer.writeheader()
+                for day in ("2026-12-14", "2026-12-15"):
+                    writer.writerow({
+                        "symbol": symbol, "trading_date": day, **VALUES,
+                        "quality_status": "valid",
+                    })
+
+        prior = []
+        for symbol in module.PRODUCTS:
+            row = {field: "" for field in module.OBSERVATION_FIELDS}
+            row.update({
+                "trade_date": "2026-12-14", "symbol": symbol,
+                "main_contract": prior_contract_override or EXPECTED[symbol],
+                "mapping_status": "confirmed", "matched_contract_count": "1",
+                "matched_contracts": EXPECTED[symbol],
+                "matched_fields": "|".join(module.MATCH_FIELDS),
+                "candidate_count": "36", "successful_candidate_count": "36",
+                "failed_candidate_count": "0", "source": module.SOURCE,
+                "notes": "existing test observation",
+            })
+            prior.append(row)
+        with (root / module.OBSERVATIONS_PATH.name).open(
+            "w", encoding="utf-8-sig", newline=""
+        ) as handle:
+            writer = csv.DictWriter(handle, fieldnames=module.OBSERVATION_FIELDS)
+            writer.writeheader()
+            writer.writerows(prior)
+
+    def _run(self, directory, **kwargs):
+        return module.build_all(
+            output_dir=Path(directory), workers=1, retries=1,
+            ak_module=FakeAK(), start_date="2026-12-15",
+            end_date="2026-12-15", **kwargs,
+        )
+
+    def test_date_range_adds_only_missing_rows_and_rebuilds_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._prepare(directory)
+            manifest = self._run(directory)
+            with (Path(directory) / module.OBSERVATIONS_PATH.name).open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 18)
+            self.assertEqual(
+                sum(row["trade_date"] == "2026-12-15" for row in rows), 9
+            )
+            self.assertEqual(manifest["inserted_observation_rows"], 9)
+            self.assertEqual(manifest["preserved_existing_observation_rows"], 0)
+
+    def test_rerun_is_idempotent_and_preserves_existing_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._prepare(directory)
+            self._run(directory)
+            manifest = self._run(directory)
+            with (Path(directory) / module.OBSERVATIONS_PATH.name).open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 18)
+            self.assertEqual(manifest["inserted_observation_rows"], 0)
+            self.assertEqual(manifest["preserved_existing_observation_rows"], 9)
+
+    def test_existing_mapping_changes_only_with_explicit_replace_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._prepare(directory, prior_contract_override="V2605")
+            self._run(directory)
+            path = Path(directory) / module.OBSERVATIONS_PATH.name
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            prior = next(row for row in rows if row["symbol"] == "V0" and row["trade_date"] == "2026-12-14")
+            self.assertEqual(prior["main_contract"], "V2605")
+
+            module.build_all(
+                output_dir=Path(directory), workers=1, retries=1,
+                ak_module=FakeAK(), start_date="2026-12-14",
+                end_date="2026-12-15", replace_existing=True,
+            )
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            prior = next(row for row in rows if row["symbol"] == "V0" and row["trade_date"] == "2026-12-14")
+            self.assertEqual(prior["main_contract"], EXPECTED["V0"])
+
+    def test_invalid_date_range_is_rejected_before_requests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._prepare(directory)
+            with self.assertRaisesRegex(ValueError, "must not exceed"):
+                module.build_all(
+                    output_dir=Path(directory), workers=1, retries=1,
+                    ak_module=FakeAK(), start_date="2026-12-16",
+                    end_date="2026-12-15",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

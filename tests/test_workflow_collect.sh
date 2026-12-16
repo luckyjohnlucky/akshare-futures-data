@@ -23,6 +23,7 @@ test_scenario_1() {
         touch "output/${symbol}_daily_bars.csv"
         touch "output/${symbol}_minute_bars.csv"
     done
+    touch "output/main_contract_snapshot_observations.csv"
     
     # Simulate FILES variable logic from collect.yml using array
     local FILES=()
@@ -40,15 +41,18 @@ test_scenario_1() {
     if [ -f "output/H11061_minute_bars.csv" ]; then
         FILES+=("output/H11061_minute_bars.csv")
     fi
+    if [ -f "output/main_contract_snapshot_observations.csv" ]; then
+        FILES+=("output/main_contract_snapshot_observations.csv")
+    fi
     
     # Count files
     local file_count=${#FILES[@]}
     
-    if [ $file_count -eq 18 ]; then
-        echo "Test 1: PASS - All 18 files collected"
+    if [ $file_count -eq 19 ]; then
+        echo "Test 1: PASS - All 18 market files and rollover metadata collected"
         return 0
     else
-        echo "Test 1: FAIL - Expected 18 files, got $file_count"
+        echo "Test 1: FAIL - Expected 19 files, got $file_count"
         return 1
     fi
 }
@@ -74,7 +78,7 @@ test_scenario_2() {
     if [ $file_count -gt 0 ]; then
         for file in "${FILES[@]}"; do
             if contains "$file" "H11061_daily_bars.csv"; then
-                ((has_legacy++))
+                ((has_legacy += 1))
             fi
         done
     fi
@@ -162,9 +166,9 @@ test_scenario_5() {
     
     for file in "${FILES[@]}"; do
         if contains "$file" "H11061_daily_bars.csv"; then
-            ((has_daily++))
+            ((has_daily += 1))
         elif contains "$file" "H11061_index_daily.csv"; then
-            ((has_index++))
+            ((has_index += 1))
         fi
     done
     
@@ -201,11 +205,11 @@ test_scenario_6() {
     
     for file in "${FILES[@]}"; do
         if contains "$file" "H11061_daily_bars.csv"; then
-            ((has_daily++))
+            ((has_daily += 1))
         elif contains "$file" "H11061_index_daily.csv"; then
-            ((has_index++))
+            ((has_index += 1))
         elif contains "$file" "H11061_minute_bars.csv"; then
-            ((has_minute++))
+            ((has_minute += 1))
         fi
     done
     
@@ -299,35 +303,35 @@ main() {
     local total_count=8
     
     if test_scenario_1; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_2; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_3; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_4; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_5; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_6; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_7; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_8; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     echo

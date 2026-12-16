@@ -1,0 +1,108 @@
+name: Build historical main-contract rollover mappings
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Inclusive first trade date (YYYY-MM-DD)"
+        required: true
+        type: string
+        default: "2026-01-01"
+      end_date:
+        description: "Inclusive last trade date (YYYY-MM-DD); blank means latest available"
+        required: false
+        type: string
+        default: ""
+      replace_existing:
+        description: "Recalculate and replace existing observations in the selected range"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: main-contract-rollover-backfill
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+
+      - name: Refuse default-branch writes
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
+            echo "ERROR: Run this manual backfill on a non-main branch."
+            exit 1
+          fi
+          echo "Building mappings on branch: ${GITHUB_REF_NAME}"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run offline unit tests
+        run: |
+          python -m unittest discover -s tests -v
+          for test_file in tests/*.sh; do
+            bash "$test_file"
+          done
+
+      - name: Build historical mappings (manual data retrieval)
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
+        run: |
+          ARGS=(--workers 4 --retries 3 --start-date "$START_DATE")
+          if [ -n "$END_DATE" ]; then
+            ARGS+=(--end-date "$END_DATE")
+          fi
+          if [ "$REPLACE_EXISTING" = "true" ]; then
+            ARGS+=(--replace-existing)
+          fi
+          python build_main_contract_rollovers.py "${ARGS[@]}"
+
+      - name: Commit mapping outputs and diagnostics
+        if: always()
+        run: |
+          set -e
+          if [ "${GITHUB_REF_TYPE}" != "branch" ] || [ "${GITHUB_REF_NAME}" = "main" ]; then
+            echo "Refusing to write outside a non-main branch."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          FILES=()
+          for file in \
+            output/main_contract_observations.csv \
+            output/main_contract_rollovers.csv \
+            output/main_contract_mapping_manifest.json; do
+            if [ -f "$file" ]; then
+              FILES+=("$file")
+            fi
+          done
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No mapping outputs or diagnostics found."
+          else
+            git add "${FILES[@]}"
+            if git diff --quiet --cached; then
+              echo "No mapping changes; nothing to commit."
+            else
+              git commit -m "data: incrementally update historical main-contract mappings"
+              git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+            fi
+          fi
