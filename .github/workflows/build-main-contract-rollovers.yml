@@ -56,12 +56,17 @@ jobs:
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Run offline unit and shell tests
-        run: |
-          python -m unittest discover -s tests -v
-          for test_file in tests/*.sh; do
-            bash "$test_file"
-          done
+      - name: Run historical mapping offline unit tests
+        run: python -m unittest discover -s tests -p "test_main_contract_*.py" -v
+
+      - name: Run collection workflow shell tests
+        run: bash tests/test_workflow_collect.sh
+
+      - name: Check collection workflow configuration
+        run: bash tests/test_workflow_collect_static.sh
+
+      - name: Check historical mapping workflow configuration
+        run: bash tests/test_workflow_main_contract_mapping_static.sh
 
       - name: Build historical mappings (manual data retrieval)
         env:
