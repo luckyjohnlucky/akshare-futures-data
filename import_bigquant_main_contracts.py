@@ -55,6 +55,7 @@ def normalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
         if product not in PRODUCTS:
             raise ValueError(f"unsupported product_code: {raw.get('product_code')!r}")
         symbol, expected_exchange = PRODUCTS[product]
+        provider_prefix = "v" if product == "pvc" else product
         trade_date = normalize_date(raw.get("date", ""))
         continuous = str(raw.get("instrument", "")).strip()
         source_contract = str(raw.get("dominant", "")).strip()
@@ -62,9 +63,9 @@ def normalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
         if not match:
             raise ValueError(f"invalid dominant contract code: {source_contract!r}")
         prefix, delivery, exchange = match.groups()
-        if prefix.lower() != product or exchange.upper() != expected_exchange:
+        if prefix.lower() != provider_prefix or exchange.upper() != expected_exchange:
             raise ValueError(f"dominant contract does not match product/exchange: {product!r} -> {source_contract!r}")
-        expected_continuous = f"{product}8888.{expected_exchange}"
+        expected_continuous = f"{provider_prefix}8888.{expected_exchange}"
         if continuous.lower() != expected_continuous.lower()
             raise ValueError(f"unexpected continuous instrument for {product}: {continuous!r}; expected {expected_continuous!r}")
         key = (trade_date, symbol)
