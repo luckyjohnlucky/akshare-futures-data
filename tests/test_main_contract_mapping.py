@@ -346,13 +346,15 @@ class BuildAllTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self._write_daily_inputs(directory)
             root = Path(directory)
-            paths = [
-                root / "main_contract_observations.csv",
-                root / "main_contract_rollovers.csv",
-                root / module.MATCH_EVIDENCE_PATH.name,
-            ]
-            for path in paths:
-                path.write_text("previous content\\n", encoding="utf-8")
+            observations = root / "main_contract_observations.csv"
+            rollovers = root / "main_contract_rollovers.csv"
+            evidence = root / module.MATCH_EVIDENCE_PATH.name
+            with observations.open("w", encoding="utf-8-sig", newline="") as handle:
+                csv.DictWriter(handle, fieldnames=module.OBSERVATION_FIELDS).writeheader()
+            rollovers.write_text("previous events\\n", encoding="utf-8")
+            with evidence.open("w", encoding="utf-8-sig", newline="") as handle:
+                csv.DictWriter(handle, fieldnames=module.MATCH_EVIDENCE_FIELDS).writeheader()
+            paths = [observations, rollovers, evidence]
             before = [path.read_bytes() for path in paths]
 
             with self.assertRaisesRegex(RuntimeError, "无日线数据候选 1 个"):
