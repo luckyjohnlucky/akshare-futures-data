@@ -56,7 +56,7 @@ class IncrementalBuildTests(unittest.TestCase):
             row = {field: "" for field in module.OBSERVATION_FIELDS}
             row.update({
                 "trade_date": "2026-12-14", "symbol": symbol,
-                "main_contract": prior_contract_override or EXPECTED[symbol],
+                "main_contract": (prior_contract_override if symbol == "V0" and prior_contract_override else EXPECTED[symbol]),
                 "mapping_status": "confirmed", "matched_contract_count": "1",
                 "matched_contracts": EXPECTED[symbol],
                 "matched_fields": "|".join(module.MATCH_FIELDS),
@@ -81,7 +81,7 @@ class IncrementalBuildTests(unittest.TestCase):
 
     def test_date_range_adds_only_missing_rows_and_rebuilds_events(self):
         with tempfile.TemporaryDirectory() as directory:
-            self._prepare(directory)
+            self._prepare(directory, prior_contract_override="V2605")
             manifest = self._run(directory)
             with (Path(directory) / module.OBSERVATIONS_PATH.name).open(
                 "r", encoding="utf-8-sig", newline=""
@@ -93,6 +93,16 @@ class IncrementalBuildTests(unittest.TestCase):
             )
             self.assertEqual(manifest["inserted_observation_rows"], 9)
             self.assertEqual(manifest["preserved_existing_observation_rows"], 0)
+            with (Path(directory) / module.ROLLOVERS_PATH.name).open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as handle:
+                events = list(csv.DictReader(handle))
+            v_events = [event for event in events if event["symbol"] == "V0"]
+            self.assertEqual(len(v_events), 1)
+            self.assertEqual(v_events[0]["previous_contract"], "V2605")
+            self.assertEqual(v_events[0]["new_contract"], EXPECTED["V0"])
+            self.assertEqual(v_events[0]["rollover_status"], "confirmed")
+            self.assertEqual(v_events[0]["rollover_trade_date"], "2026-12-15")
 
     def test_rerun_is_idempotent_and_preserves_existing_rows(self):
         with tempfile.TemporaryDirectory() as directory:
