@@ -186,7 +186,7 @@ class FetchHandlingTests(unittest.TestCase):
         self.assertEqual(code, "TA2712")
         self.assertEqual(status, "no_data")
         self.assertIsNone(frame)
-        self.assertIn("empty Sina daily payload", error)
+        self.assertIn("empty Sina payload", error)
         self.assertEqual(fake.futures_zh_daily_sina.call_count, 1)
 
     def test_no_data_status_is_preserved_in_match_evidence(self):
