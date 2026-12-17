@@ -173,22 +173,28 @@ def fetch_exchange_verification(
         if not required.issubset(set(getattr(frame, "columns", []))):
             raise ValueError(f"{MARKETS[exchange]} 官方日行情字段不完整，暂不确认换月")
 
-        dates = frame["date"].astype(str).str.replace("-", "", regex=False).str[:8]
-        latest_date = dates.max()
-        latest_rows = frame.loc[dates == latest_date]
-        if not latest_date or latest_rows.empty:
+        records = frame.to_dict(orient="records")
+        normalized_records = [
+            (str(row["date"]).replace("-", "")[:8], row)
+            for row in records
+            if row.get("date") is not None
+        ]
+        if not normalized_records:
             raise ValueError(f"{MARKETS[exchange]} 官方日行情没有有效交易日期")
+        latest_date = max(item[0] for item in normalized_records)
+        latest_rows = [row for row_date, row in normalized_records if row_date == latest_date]
 
         for symbol, _old_code, new_code in exchange_changes:
-            rows = latest_rows.loc[
-                latest_rows["symbol"].astype(str).str.upper() == new_code.upper()
+            rows = [
+                row for row in latest_rows
+                if str(row.get("symbol", "")).upper() == new_code.upper()
             ]
             if len(rows) != 1:
                 raise ValueError(
                     f"{symbol} 候选合约 {new_code} 未在 {MARKETS[exchange]} "
                     f"最新官方日行情 {latest_date} 中唯一匹配，暂不确认换月"
                 )
-            row = rows.iloc[0]
+            row = rows[0]
             volume = _number(row["volume"])
             open_interest = _number(row["open_interest"])
             if volume <= 0 or open_interest <= 0:
