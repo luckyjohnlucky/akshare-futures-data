@@ -4,11 +4,13 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
+from threading import Barrier
 
 from track_main_contract_rollovers import (
     EXPECTED,
     extract_main_contracts,
     fetch_exchange_verification,
+    fetch_current_main_contracts,
     find_contract_changes,
     update_rollover_state,
     _exchange_symbol_matches,
@@ -41,6 +43,47 @@ class FakeFrame:
 
 
 class MainContractSiteRolloverTests(unittest.TestCase):
+    def test_sina_exchange_lists_are_fetched_concurrently(self):
+        barrier = Barrier(3)
+        ak = Mock()
+
+        def fetch(*, symbol):
+            barrier.wait(timeout=2)
+            return sample_frames()[symbol]
+
+        ak.futures_main_contract_sina.side_effect = fetch
+        result = fetch_current_main_contracts(ak_module=ak)
+
+        self.assertEqual(set(result), set(EXPECTED))
+        self.assertEqual(ak.futures_main_contract_sina.call_count, 3)
+        self.assertEqual(
+            {call.kwargs["symbol"] for call in ak.futures_main_contract_sina.call_args_list},
+            {"dce", "czce", "shfe"},
+        )
+
+    def test_sina_exchange_request_failure_rejects_entire_snapshot(self):
+        ak = Mock()
+
+        def fetch(*, symbol):
+            if symbol == "czce":
+                raise TimeoutError("simulated Sina timeout")
+            return sample_frames()[symbol]
+
+        ak.futures_main_contract_sina.side_effect = fetch
+        with self.assertRaisesRegex(RuntimeError, "拒绝使用不完整快照"):
+            fetch_current_main_contracts(ak_module=ak)
+        self.assertEqual(ak.futures_main_contract_sina.call_count, 3)
+
+    def test_sina_empty_exchange_response_rejects_entire_snapshot(self):
+        ak = Mock()
+        frames = sample_frames()
+        frames["shfe"] = None
+        ak.futures_main_contract_sina.side_effect = lambda *, symbol: frames[symbol]
+
+        with self.assertRaisesRegex(ValueError, "shfe 主力合约数据为空"):
+            fetch_current_main_contracts(ak_module=ak)
+        self.assertEqual(ak.futures_main_contract_sina.call_count, 3)
+
     def test_extracts_all_nine_products_by_code_not_row_order(self):
         result = extract_main_contracts(sample_frames())
         self.assertEqual(set(result), set(EXPECTED))
