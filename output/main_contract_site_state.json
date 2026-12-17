@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "source": "Sina Finance main-contract list via AKShare futures_main_contract_sina",
+  "baseline_observed_at": "2026-12-17T12:39:26+08:00",
+  "last_change_observed_at": "2026-12-17T12:39:26+08:00",
+  "contracts": {
+    "FG0": "FG2703",
+    "HC0": "HC2705",
+    "L0": "L2705",
+    "MA0": "MA2703",
+    "PP0": "PP2705",
+    "RB0": "RB2705",
+    "SA0": "SA2705",
+    "TA0": "TA2703",
+    "V0": "V2705"
+  },
+  "rollovers": []
+}
