@@ -5,6 +5,8 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
 
+import pandas as pd
+
 from track_main_contract_rollovers import (
     EXPECTED,
     extract_main_contracts,
@@ -95,25 +97,28 @@ class MainContractSiteRolloverTests(unittest.TestCase):
             self.assertEqual(event["exchange_verification"]["market"], "SHFE")
             self.assertEqual(event["observed_at"], "2026-12-17T09:30:00+08:00")
 
-    def test_exchange_verification_rejects_missing_or_inactive_contract(self):
-        frame = Mock()
-        frame.empty = False
-        frame.columns = ["symbol", "date", "volume", "open_interest"]
-        frame.__getitem__ = Mock(side_effect={
-            "date": ["20261216"],
-            "symbol": ["RB2705"],
-        }.__getitem__)
-        frame.loc = Mock()
-        rows = Mock()
-        rows.__len__ = Mock(return_value=1)
-        rows.iloc = [{"volume": 0, "open_interest": 100}]
-        frame.loc.__getitem__ = Mock(return_value=rows)
+    def test_exchange_verification_rejects_inactive_contract(self):
         ak = Mock()
-        ak.futures_daily.return_value = frame
+        ak.futures_daily.return_value = pd.DataFrame([
+            {"symbol": "RB2705", "date": "20261216", "volume": 0, "open_interest": 100}
+        ])
         with self.assertRaisesRegex(ValueError, "成交量或持仓量为零"):
             fetch_exchange_verification(
                 [("RB0", "RB2701", "RB2705")], ak_module=ak, today=date(2026, 12, 17)
             )
+
+    def test_exchange_verification_accepts_active_contract_and_records_metrics(self):
+        ak = Mock()
+        ak.futures_daily.return_value = pd.DataFrame([
+            {"symbol": "RB2705", "date": "20261216", "volume": 123, "open_interest": 456}
+        ])
+        result = fetch_exchange_verification(
+            [("RB0", "RB2701", "RB2705")], ak_module=ak, today=date(2026, 12, 17)
+        )
+        self.assertEqual(result["RB0"]["market"], "SHFE")
+        self.assertEqual(result["RB0"]["trade_date"], "20261216")
+        self.assertEqual(result["RB0"]["volume"], 123)
+        self.assertEqual(result["RB0"]["open_interest"], 456)
 
     def test_find_contract_changes_only_returns_differences(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -132,9 +137,8 @@ class MainContractSiteRolloverTests(unittest.TestCase):
             path = Path(directory) / "state.json"
             path.write_text("{broken", encoding="utf-8")
             before = path.read_text(encoding="utf-8")
-            contracts = sample_contracts()
             with self.assertRaisesRegex(ValueError, "拒绝覆盖"):
-                update_rollover_state(contracts, path, "2026-12-17T09:30:00+08:00")
+                update_rollover_state(sample_contracts(), path, "2026-12-17T09:30:00+08:00")
             self.assertEqual(path.read_text(encoding="utf-8"), before)
 
 
