@@ -65,6 +65,23 @@ class MainContractMarkerTests(unittest.TestCase):
             self.assertEqual(rows[3]["main_contract"], "RB2709")
             self.assertEqual(rows[3]["rollover"], "0")
 
+    def test_daily_accepts_production_trading_date_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "output").mkdir()
+            state = root / "state.json"
+            state.write_text(json.dumps(make_state()), encoding="utf-8")
+            path = root / "output" / "RB0_daily_bars.csv"
+            write_csv(path, ["symbol", "trading_date", "open", "close"], [
+                {"symbol": "RB0", "trading_date": "2026-12-17", "open": "1", "close": "2"},
+                {"symbol": "RB0", "trading_date": "2026-12-19", "open": "2", "close": "3"},
+            ])
+            apply_markers(state, root / "output")
+            rows = read_csv(path)
+            self.assertEqual(rows[0]["main_contract"], "")
+            self.assertEqual(rows[1]["main_contract"], "RB2705")
+            self.assertEqual(rows[1]["rollover"], "0")
+
     def test_minute_switches_at_first_available_bar_after_observation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
