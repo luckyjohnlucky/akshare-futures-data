@@ -290,13 +290,51 @@ test_scenario_8() {
     fi
 }
 
+test_scenario_9() {
+    echo "Test 9: Main-contract rollover state is included in the collection commit"
+
+    rm -rf output
+    mkdir -p output
+    touch "output/V0_minute_bars.csv"
+    touch "output/main_contract_site_state.json"
+
+    local FILES=()
+    for symbol in V0 TA0 MA0 PP0 L0 SA0 FG0 RB0 HC0; do
+        if [ -f "output/${symbol}_minute_bars.csv" ]; then
+            FILES+=("output/${symbol}_minute_bars.csv")
+        fi
+        if [ -f "output/${symbol}_daily_bars.csv" ]; then
+            FILES+=("output/${symbol}_daily_bars.csv")
+        fi
+    done
+    if [ -f "output/H11061_index_daily.csv" ]; then
+        FILES+=("output/H11061_index_daily.csv")
+    fi
+    if [ -f "output/H11061_minute_bars.csv" ]; then
+        FILES+=("output/H11061_minute_bars.csv")
+    fi
+    if [ -f "output/main_contract_site_state.json" ]; then
+        FILES+=("output/main_contract_site_state.json")
+    fi
+
+    if [ ${#FILES[@]} -eq 2 ] &&
+       contains "${FILES[*]}" "output/V0_minute_bars.csv" &&
+       contains "${FILES[*]}" "output/main_contract_site_state.json"; then
+        echo "Test 9: PASS - Market data and rollover state are both staged"
+        return 0
+    else
+        echo "Test 9: FAIL - Expected market data and rollover state, got ${#FILES[@]} files"
+        return 1
+    fi
+}
+
 main() {
     echo "=== Testing Workflow Collect Logic ==="
     echo "Current directory: $(pwd)"
     echo
     
     local pass_count=0
-    local total_count=8
+    local total_count=9
     
     if test_scenario_1; then
         ((pass_count++))
@@ -327,6 +365,10 @@ main() {
     fi
     
     if test_scenario_8; then
+        ((pass_count++))
+    fi
+
+    if test_scenario_9; then
         ((pass_count++))
     fi
     
