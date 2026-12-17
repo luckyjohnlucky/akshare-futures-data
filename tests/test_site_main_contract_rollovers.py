@@ -130,8 +130,8 @@ class MainContractSiteRolloverTests(unittest.TestCase):
         self.assertEqual(result["TA0"]["market"], "CZCE")
         self.assertEqual(result["TA0"]["trade_date"], "20261216")
         self.assertEqual(result["TA0"]["exchange_contract"], "TA703")
-        self.assertEqual(result["RB0"]["volume"], 123)
-        self.assertEqual(result["RB0"]["open_interest"], 456)
+        self.assertEqual(result["TA0"]["volume"], 123)
+        self.assertEqual(result["TA0"]["open_interest"], 456)
 
     def test_czce_three_digit_exchange_code_matches_sina_four_digit_code(self):
         self.assertTrue(_exchange_symbol_matches("czce", "TA703", "TA2703"))
