@@ -114,6 +114,11 @@ def _daily_markers(path: Path, symbol: str, state: dict) -> bool:
     for field in DAILY_FIELDS:
         if field not in fields:
             fields.append(field)
+    # Existing futures daily files use trading_date; keep date as a supported
+    # alias for fixtures and compatible external datasets.
+    date_column = "date" if "date" in fields else "trading_date" if "trading_date" in fields else None
+    if date_column is None:
+        raise ValueError(f"{path} 缺少 date/trading_date 日期列")
     baseline_at, baseline_contract, events = _timeline(state, symbol)
     baseline_day = baseline_at.date()
     event_by_day = {}
@@ -125,9 +130,9 @@ def _daily_markers(path: Path, symbol: str, state: dict) -> bool:
 
     changed = False
     for row in rows:
-        raw_day = row.get("date", "")
+        raw_day = row.get(date_column, "")
         if not raw_day:
-            raise ValueError(f"{path} 存在缺少 date 的记录")
+            raise ValueError(f"{path} 存在缺少 {date_column} 的记录")
         bar_day = date.fromisoformat(raw_day[:10])
         expected = {field: "" for field in DAILY_FIELDS}
         if bar_day > baseline_day:
