@@ -63,6 +63,7 @@ jobs:
 
       - name: Apply confirmed main-contract markers to daily and minute bars
         id: apply_main_contract_markers
+        continue-on-error: true
         run: |
           if [ -f "output/main_contract_site_state.json" ]; then
             python apply_main_contract_markers.py
@@ -105,8 +106,8 @@ jobs:
             fi
           fi
 
-      - name: Mark collection run failed when rollover observation failed
-        if: steps.observe_main_contract_rollovers.outcome == 'failure'
+      - name: Mark collection run failed when rollover processing failed
+        if: steps.observe_main_contract_rollovers.outcome == 'failure' || steps.apply_main_contract_markers.outcome == 'failure'
         run: |
-          echo "::error::Main-contract rollover observation failed; existing confirmed rollover state was preserved."
+          echo "::error::Main-contract observation or marker application failed; existing confirmed state was preserved where possible."
           exit 1
