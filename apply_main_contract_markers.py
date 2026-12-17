@@ -206,6 +206,9 @@ def _minute_markers(path: Path, symbol: str, state: dict) -> bool:
 
 def apply_markers(state_path: Path = STATE_PATH, output_dir: Path = OUT) -> dict[str, int]:
     state = _read_state(state_path)
+    # Validate every product's full event chain before touching any CSV file.
+    for symbol in SYMBOLS:
+        _timeline(state, symbol)
     counts = {"daily_files_updated": 0, "minute_files_updated": 0}
     for symbol in SYMBOLS:
         daily = output_dir / f"{symbol}_daily_bars.csv"
