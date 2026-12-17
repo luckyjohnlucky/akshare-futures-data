@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - feat/site-main-contract-rollover
+      - feat/verify-rollovers-with-exchange-data
 
 permissions:
   contents: read
