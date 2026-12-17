@@ -1,0 +1,23 @@
+name: Test website main-contract rollover marker
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feat/site-main-contract-rollover
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run focused tests
+        run: python -m unittest discover -s tests -p "test_site_main_contract_rollovers.py" -v
