@@ -11,6 +11,7 @@ from track_main_contract_rollovers import (
     fetch_exchange_verification,
     find_contract_changes,
     update_rollover_state,
+    _exchange_symbol_matches,
 )
 
 
@@ -121,15 +122,22 @@ class MainContractSiteRolloverTests(unittest.TestCase):
     def test_exchange_verification_accepts_active_contract_and_records_metrics(self):
         ak = Mock()
         ak.futures_daily.return_value = FakeFrame([
-            {"symbol": "RB2705", "date": "20261216", "volume": 123, "open_interest": 456}
+            {"symbol": "TA703", "date": "20261216", "volume": 123, "open_interest": 456}
         ])
         result = fetch_exchange_verification(
-            [("RB0", "RB2701", "RB2705")], ak_module=ak, today=date(2026, 12, 17)
+            [("TA0", "TA2701", "TA2703")], ak_module=ak, today=date(2026, 12, 17)
         )
-        self.assertEqual(result["RB0"]["market"], "SHFE")
-        self.assertEqual(result["RB0"]["trade_date"], "20261216")
+        self.assertEqual(result["TA0"]["market"], "CZCE")
+        self.assertEqual(result["TA0"]["trade_date"], "20261216")
+        self.assertEqual(result["TA0"]["exchange_contract"], "TA703")
         self.assertEqual(result["RB0"]["volume"], 123)
         self.assertEqual(result["RB0"]["open_interest"], 456)
+
+    def test_czce_three_digit_exchange_code_matches_sina_four_digit_code(self):
+        self.assertTrue(_exchange_symbol_matches("czce", "TA703", "TA2703"))
+        self.assertTrue(_exchange_symbol_matches("czce", "MA703", "MA2703"))
+        self.assertFalse(_exchange_symbol_matches("czce", "TA803", "TA2703"))
+        self.assertFalse(_exchange_symbol_matches("shfe", "RB705", "RB2705"))
 
     def test_find_contract_changes_only_returns_differences(self):
         with tempfile.TemporaryDirectory() as directory:
