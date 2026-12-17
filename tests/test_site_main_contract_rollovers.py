@@ -1,11 +1,15 @@
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest.mock import Mock
 
 from track_main_contract_rollovers import (
     EXPECTED,
     extract_main_contracts,
+    fetch_exchange_verification,
+    find_contract_changes,
     update_rollover_state,
 )
 
@@ -16,6 +20,10 @@ def sample_frames():
         "czce": "TA2701,MA2701,SA2701,FG2701",
         "shfe": "RB2701,HC2701",
     }
+
+
+def sample_contracts(month="2701"):
+    return {symbol: prefix + month for symbol, prefix in EXPECTED.items()}
 
 
 class MainContractSiteRolloverTests(unittest.TestCase):
@@ -35,7 +43,7 @@ class MainContractSiteRolloverTests(unittest.TestCase):
     def test_first_poll_is_baseline_and_unchanged_poll_writes_no_event(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
-            first = {symbol: prefix + "2701" for symbol, prefix in EXPECTED.items()}
+            first = sample_contracts()
             self.assertEqual(update_rollover_state(first, path, "2026-12-17T09:00:00+08:00"), 0)
             before = path.read_text(encoding="utf-8")
             self.assertEqual(update_rollover_state(first, path, "2026-12-17T09:30:00+08:00"), 0)
@@ -43,14 +51,39 @@ class MainContractSiteRolloverTests(unittest.TestCase):
             state = json.loads(before)
             self.assertEqual(state["rollovers"], [])
 
-    def test_changed_contract_creates_one_rollover_marker(self):
+    def test_changed_contract_requires_exchange_verification(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
-            first = {symbol: prefix + "2701" for symbol, prefix in EXPECTED.items()}
+            first = sample_contracts()
             second = dict(first)
             second["RB0"] = "RB2705"
             update_rollover_state(first, path, "2026-12-17T09:00:00+08:00")
-            count = update_rollover_state(second, path, "2026-12-17T09:30:00+08:00")
+            with self.assertRaisesRegex(ValueError, "缺少交易所官方核验"):
+                update_rollover_state(second, path, "2026-12-17T09:30:00+08:00")
+            state = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(state["contracts"]["RB0"], "RB2701")
+            self.assertEqual(state["rollovers"], [])
+
+    def test_verified_change_creates_rollover_marker_with_official_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            first = sample_contracts()
+            second = dict(first)
+            second["RB0"] = "RB2705"
+            update_rollover_state(first, path, "2026-12-17T09:00:00+08:00")
+            verification = {
+                "RB0": {
+                    "source": "Official exchange daily quotes via AKShare futures_daily",
+                    "market": "SHFE",
+                    "trade_date": "20261216",
+                    "volume": 12345.0,
+                    "open_interest": 67890.0,
+                    "check": "contract_present_with_positive_volume_and_open_interest",
+                }
+            }
+            count = update_rollover_state(
+                second, path, "2026-12-17T09:30:00+08:00", verification
+            )
             state = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(count, 1)
             self.assertEqual(len(state["rollovers"]), 1)
@@ -59,14 +92,47 @@ class MainContractSiteRolloverTests(unittest.TestCase):
             self.assertEqual(event["previous_main_contract"], "RB2701")
             self.assertEqual(event["new_main_contract"], "RB2705")
             self.assertEqual(event["marker"], "ROLLOVER")
+            self.assertEqual(event["exchange_verification"]["market"], "SHFE")
             self.assertEqual(event["observed_at"], "2026-12-17T09:30:00+08:00")
+
+    def test_exchange_verification_rejects_missing_or_inactive_contract(self):
+        frame = Mock()
+        frame.empty = False
+        frame.columns = ["symbol", "date", "volume", "open_interest"]
+        frame.__getitem__ = Mock(side_effect={
+            "date": ["20261216"],
+            "symbol": ["RB2705"],
+        }.__getitem__)
+        frame.loc = Mock()
+        rows = Mock()
+        rows.__len__ = Mock(return_value=1)
+        rows.iloc = [{"volume": 0, "open_interest": 100}]
+        frame.loc.__getitem__ = Mock(return_value=rows)
+        ak = Mock()
+        ak.futures_daily.return_value = frame
+        with self.assertRaisesRegex(ValueError, "成交量或持仓量为零"):
+            fetch_exchange_verification(
+                [("RB0", "RB2701", "RB2705")], ak_module=ak, today=date(2026, 12, 17)
+            )
+
+    def test_find_contract_changes_only_returns_differences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            first = sample_contracts()
+            second = dict(first)
+            second["TA0"] = "TA2705"
+            update_rollover_state(first, path, "2026-12-17T09:00:00+08:00")
+            self.assertEqual(
+                find_contract_changes(second, path),
+                [("TA0", "TA2701", "TA2705")],
+            )
 
     def test_corrupt_state_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
             path.write_text("{broken", encoding="utf-8")
             before = path.read_text(encoding="utf-8")
-            contracts = {symbol: prefix + "2701" for symbol, prefix in EXPECTED.items()}
+            contracts = sample_contracts()
             with self.assertRaisesRegex(ValueError, "拒绝覆盖"):
                 update_rollover_state(contracts, path, "2026-12-17T09:30:00+08:00")
             self.assertEqual(path.read_text(encoding="utf-8"), before)
