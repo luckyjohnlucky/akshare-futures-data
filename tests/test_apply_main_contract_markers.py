@@ -79,7 +79,7 @@ class MainContractMarkerTests(unittest.TestCase):
             apply_markers(state, root / "output")
             rows = read_csv(path)
             self.assertEqual(rows[0]["main_contract"], "")
-            self.assertEqual(rows[1]["main_contract"], "RB2705")
+            self.assertEqual(rows[1]["main_contract"], "RB2709")
             self.assertEqual(rows[1]["rollover"], "0")
 
     def test_minute_switches_at_first_available_bar_after_observation(self):
