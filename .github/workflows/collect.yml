@@ -2,6 +2,12 @@ name: Collect commodity futures data
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "NAS 调度兼容参数；当前采集仍按既有增量机制运行"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -45,12 +51,19 @@ jobs:
             exit 1
           fi
           echo "Running workflow on branch: ${GITHUB_REF_NAME}"
+
       - name: Fetch latest data (minute + daily, independent)
+        id: fetch_data
         run: python fetch_pvc.py
 
-      - name: Commit all data changes
+      - name: Observe main-contract rollover (Sina + exchange verification)
+        id: observe_main_contract_rollovers
+        continue-on-error: true
+        run: python track_main_contract_rollovers.py
+
+      - name: Commit all data and rollover state changes
         run: |
-          # Build list of existing CSV files to add
+          # Build list of existing CSV files and the confirmed rollover state.
           set -e
           FILES=""
           for symbol in V0 TA0 MA0 PP0 L0 SA0 FG0 RB0 HC0; do
@@ -61,7 +74,7 @@ jobs:
               FILES+=" output/${symbol}_daily_bars.csv"
             fi
           done
-          
+
           # H11061: collect new index daily and minute placeholder
           if [ -f "output/H11061_index_daily.csv" ]; then
             FILES+=" output/H11061_index_daily.csv"
@@ -69,16 +82,24 @@ jobs:
           if [ -f "output/H11061_minute_bars.csv" ]; then
             FILES+=" output/H11061_minute_bars.csv"
           fi
+          if [ -f "output/main_contract_site_state.json" ]; then
+            FILES+=" output/main_contract_site_state.json"
+          fi
 
           if [ -z "$FILES" ]; then
-            echo "No CSV files found to add."
+            echo "No data or rollover state files found to add."
           else
             git add $FILES
             if git diff --quiet --cached; then
-              echo "No data changes; nothing to commit."
+              echo "No data or rollover state changes; nothing to commit."
             else
-              git commit -m "chore: auto-collect commodity futures data ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+              git commit -m "chore: auto-collect futures data and main-contract rollovers ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
               git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
             fi
           fi
 
+      - name: Mark collection run failed when rollover observation failed
+        if: steps.observe_main_contract_rollovers.outcome == 'failure'
+        run: |
+          echo "::error::Main-contract rollover observation failed; existing confirmed rollover state was preserved."
+          exit 1
