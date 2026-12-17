@@ -14,5 +14,31 @@
     "TA0": "TA2703",
     "V0": "V2705"
   },
-  "rollovers": []
+  "rollovers": [],
+  "historical_rollovers": [
+    {
+      "effective_date": "2026-12-16",
+      "symbol": "TA0",
+      "previous_main_contract": "TA2701",
+      "new_main_contract": "TA2703",
+      "marker": "ROLLOVER",
+      "detection_method": "historical_published_reports",
+      "evidence": [
+        {
+          "source": "MySteel / 隆众资讯",
+          "published_at": "2026-12-15T15:02:00+08:00",
+          "trade_date": "2026-12-15",
+          "main_contract": "PTA2701",
+          "url": "https://www.mysteel.com/oilchem/a/26121515/F3B21D584CD9A732.html"
+        },
+        {
+          "source": "MySteel / 隆众资讯",
+          "published_at": "2026-12-16T15:03:00+08:00",
+          "trade_date": "2026-12-16",
+          "main_contract": "PTA2703",
+          "url": "https://www.mysteel.com/oilchem/a/26121615/FCBD1A6B86AB498E.html"
+        }
+      ]
+    }
+  ]
 }
