@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Observe Sina's published main-contract list and mark contract changes.
+"""Observe Sina's main-contract list and verify detected changes with exchange quotes.
 
-This intentionally records observed changes only. It does not reconstruct
-historical roll dates or depend on this repository's market-data CSV files.
+Sina identifies the published main contract. Official exchange daily quotes are
+used only to verify that a newly selected contract exists and has traded; they
+are never used to calculate or replace the main-contract selection.
 """
 from __future__ import annotations
 
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18,6 +19,7 @@ LOGGER = logging.getLogger("site_main_contract_rollover")
 TZ = ZoneInfo("Asia/Shanghai")
 STATE_PATH = Path(__file__).resolve().parent / "output" / "main_contract_site_state.json"
 SOURCE = "Sina Finance main-contract list via AKShare futures_main_contract_sina"
+EXCHANGE_SOURCE = "Official exchange daily quotes via AKShare futures_daily"
 
 # Only the nine continuous products already maintained by this repository.
 EXCHANGES = {
@@ -25,7 +27,11 @@ EXCHANGES = {
     "czce": {"TA0": "TA", "MA0": "MA", "SA0": "SA", "FG0": "FG"},
     "shfe": {"RB0": "RB", "HC0": "HC"},
 }
+MARKETS = {"dce": "DCE", "czce": "CZCE", "shfe": "SHFE"}
 EXPECTED = {symbol: prefix for products in EXCHANGES.values() for symbol, prefix in products.items()}
+EXCHANGE_BY_SYMBOL = {
+    symbol: exchange for exchange, products in EXCHANGES.items() for symbol in products
+}
 
 
 def contract_prefix(value: Any) -> str | None:
@@ -108,17 +114,105 @@ def _load_state(path: Path) -> dict[str, Any] | None:
     return state
 
 
+def find_contract_changes(
+    contracts: dict[str, str], state_path: Path | str = STATE_PATH
+) -> list[tuple[str, str, str]]:
+    """Return candidate changes against the last confirmed state."""
+    _validate_contracts(contracts)
+    state = _load_state(Path(state_path))
+    if state is None:
+        return []
+    previous = state["contracts"]
+    return [
+        (symbol, previous[symbol], contracts[symbol])
+        for symbol in sorted(EXPECTED)
+        if previous[symbol] != contracts[symbol]
+    ]
+
+
+def _number(value: Any) -> float:
+    try:
+        return float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"交易所行情数值无效：{value!r}") from exc
+
+
+def fetch_exchange_verification(
+    changes: list[tuple[str, str, str]],
+    ak_module: Any | None = None,
+    today: date | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Verify only changed candidates against official exchange daily quotes.
+
+    A candidate is accepted only when it appears in the latest available
+    official daily report within the recent lookback window and has both
+    positive volume and positive open interest.
+    """
+    if not changes:
+        return {}
+    if ak_module is None:
+        import akshare as ak
+        ak_module = ak
+    today = today or datetime.now(TZ).date()
+    start_date = (today - timedelta(days=7)).strftime("%Y%m%d")
+    end_date = today.strftime("%Y%m%d")
+    by_exchange: dict[str, list[tuple[str, str, str]]] = {}
+    for change in changes:
+        by_exchange.setdefault(EXCHANGE_BY_SYMBOL[change[0]], []).append(change)
+
+    verified: dict[str, dict[str, Any]] = {}
+    for exchange, exchange_changes in by_exchange.items():
+        frame = ak_module.futures_daily(
+            start_date=start_date,
+            end_date=end_date,
+            market=MARKETS[exchange],
+        )
+        if frame is None or getattr(frame, "empty", True):
+            raise ValueError(f"{MARKETS[exchange]} 交易所官方日行情暂不可用，暂不确认换月")
+        required = {"symbol", "date", "volume", "open_interest"}
+        if not required.issubset(set(getattr(frame, "columns", []))):
+            raise ValueError(f"{MARKETS[exchange]} 官方日行情字段不完整，暂不确认换月")
+
+        dates = frame["date"].astype(str).str.replace("-", "", regex=False).str[:8]
+        latest_date = dates.max()
+        latest_rows = frame.loc[dates == latest_date]
+        if not latest_date or latest_rows.empty:
+            raise ValueError(f"{MARKETS[exchange]} 官方日行情没有有效交易日期")
+
+        for symbol, _old_code, new_code in exchange_changes:
+            rows = latest_rows.loc[
+                latest_rows["symbol"].astype(str).str.upper() == new_code.upper()
+            ]
+            if len(rows) != 1:
+                raise ValueError(
+                    f"{symbol} 候选合约 {new_code} 未在 {MARKETS[exchange]} "
+                    f"最新官方日行情 {latest_date} 中唯一匹配，暂不确认换月"
+                )
+            row = rows.iloc[0]
+            volume = _number(row["volume"])
+            open_interest = _number(row["open_interest"])
+            if volume <= 0 or open_interest <= 0:
+                raise ValueError(
+                    f"{symbol} 候选合约 {new_code} 官方成交量或持仓量为零，暂不确认换月"
+                )
+            verified[symbol] = {
+                "source": EXCHANGE_SOURCE,
+                "market": MARKETS[exchange],
+                "trade_date": latest_date,
+                "volume": volume,
+                "open_interest": open_interest,
+                "check": "contract_present_with_positive_volume_and_open_interest",
+            }
+    return verified
+
+
 def update_rollover_state(
     contracts: dict[str, str],
     state_path: Path | str = STATE_PATH,
     observed_at: str | None = None,
+    exchange_verification: dict[str, dict[str, Any]] | None = None,
 ) -> int:
-    """Save the first baseline, then append events only when a code changes.
-
-    An unchanged poll makes no file change, avoiding noisy Git commits.
-    The event timestamp is the first observation of the new website value,
-    not an asserted exact exchange rollover time.
-    """
+    """Save baseline; append events only after official exchange verification."""
     _validate_contracts(contracts)
     timestamp = observed_at or datetime.now(TZ).isoformat(timespec="seconds")
     try:
@@ -149,6 +243,10 @@ def update_rollover_state(
         ]
         if not changes:
             return 0
+        verification = exchange_verification or {}
+        unverified = [symbol for symbol, _old, _new in changes if symbol not in verification]
+        if unverified:
+            raise ValueError(f"换月候选缺少交易所官方核验：{unverified}；拒绝更新状态")
         next_state = dict(state)
         next_state["contracts"] = dict(sorted(contracts.items()))
         next_state["last_change_observed_at"] = timestamp
@@ -162,6 +260,7 @@ def update_rollover_state(
                 "marker": "ROLLOVER",
                 "detection_method": "first_observed_website_change",
                 "source": SOURCE,
+                "exchange_verification": verification[symbol],
             })
         changed_count = len(changes)
 
@@ -183,14 +282,19 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         contracts = fetch_current_main_contracts()
-        changed = update_rollover_state(contracts)
+        changes = find_contract_changes(contracts)
+        verification = fetch_exchange_verification(changes) if changes else {}
+        changed = update_rollover_state(
+            contracts,
+            exchange_verification=verification,
+        )
         LOGGER.info(
-            "网站主力合约核对完成：品种=%d，检测到换月=%d，状态文件=%s",
-            len(contracts), changed, STATE_PATH,
+            "网站主力合约核对完成：品种=%d，候选换月=%d，官方核验通过=%d，状态文件=%s",
+            len(contracts), len(changes), changed, STATE_PATH,
         )
         return 0
     except Exception:
-        LOGGER.exception("网站主力合约核对失败；现有状态保持不变")
+        LOGGER.exception("网站主力合约核对失败或官方核验未通过；现有状态保持不变")
         return 1
 
 
