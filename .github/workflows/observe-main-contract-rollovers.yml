@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          token: \${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: true
 
       - uses: actions/setup-python@v7
@@ -47,5 +47,5 @@ jobs:
             echo "No website main-contract change; no commit needed."
           else
             git commit -m "data: record observed main-contract rollover"
-            git push origin "HEAD:refs/heads/\${GITHUB_REF_NAME}"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
           fi
