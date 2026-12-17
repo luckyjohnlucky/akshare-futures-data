@@ -162,9 +162,10 @@ class MainContractMarkerTests(unittest.TestCase):
             self.assertEqual(rows[2]["rollover"], "0")
             self.assertEqual(rows[3]["main_contract"], "TA2703")
 
+            snapshot = path.read_text(encoding="utf-8")
             second = apply_markers(state, root / "output")
             self.assertEqual(second["daily_files_updated"], 0)
-            self.assertEqual(path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+            self.assertEqual(path.read_text(encoding="utf-8"), snapshot)
 
     def test_historical_date_only_event_leaves_transition_day_minutes_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
