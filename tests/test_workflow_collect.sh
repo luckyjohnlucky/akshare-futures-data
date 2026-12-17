@@ -337,39 +337,39 @@ main() {
     local total_count=9
     
     if test_scenario_1; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_2; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_3; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_4; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_5; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_6; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_7; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     if test_scenario_8; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
 
     if test_scenario_9; then
-        ((pass_count++))
+        ((pass_count += 1))
     fi
     
     echo
