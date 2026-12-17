@@ -28,6 +28,37 @@ def make_state():
     }
 
 
+def make_historical_state():
+    state = make_state()
+    state["baseline_observed_at"] = "2026-12-17T12:39:26+08:00"
+    state["contracts"]["TA0"] = "TA2703"
+    state["historical_rollovers"] = [{
+        "effective_date": "2026-12-16",
+        "symbol": "TA0",
+        "previous_main_contract": "TA2701",
+        "new_main_contract": "TA2703",
+        "marker": "ROLLOVER",
+        "detection_method": "historical_published_reports",
+        "evidence": [
+            {
+                "source": "MySteel / 隆众资讯",
+                "published_at": "2026-12-15T15:02:00+08:00",
+                "trade_date": "2026-12-15",
+                "main_contract": "PTA2701",
+                "url": "https://www.mysteel.com/oilchem/a/26121515/F3B21D584CD9A732.html",
+            },
+            {
+                "source": "MySteel / 隆众资讯",
+                "published_at": "2026-12-16T15:03:00+08:00",
+                "trade_date": "2026-12-16",
+                "main_contract": "PTA2703",
+                "url": "https://www.mysteel.com/oilchem/a/26121615/FCBD1A6B86AB498E.html",
+            },
+        ],
+    }]
+    return state
+
+
 def write_csv(path, fields, rows):
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -102,6 +133,80 @@ class MainContractMarkerTests(unittest.TestCase):
             self.assertEqual(rows[1]["rollover"], "0")
             self.assertEqual(rows[2]["main_contract"], "RB2709")
             self.assertEqual(rows[2]["rollover"], "1")
+
+    def test_historical_date_only_event_marks_daily_without_fake_observation_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "output").mkdir()
+            state = root / "state.json"
+            state.write_text(json.dumps(make_historical_state()), encoding="utf-8")
+            path = root / "output" / "TA0_daily_bars.csv"
+            write_csv(path, ["symbol", "trading_date", "open", "close"], [
+                {"symbol": "TA0", "trading_date": "2026-12-15", "open": "10", "close": "11"},
+                {"symbol": "TA0", "trading_date": "2026-12-16", "open": "11", "close": "12"},
+                {"symbol": "TA0", "trading_date": "2026-12-17", "open": "12", "close": "13"},
+                {"symbol": "TA0", "trading_date": "2026-12-18", "open": "13", "close": "14"},
+            ])
+
+            first = apply_markers(state, root / "output")
+            rows = read_csv(path)
+            self.assertEqual(first["daily_files_updated"], 1)
+            self.assertEqual(rows[0]["main_contract"], "")
+            self.assertEqual(rows[0]["rollover"], "")
+            self.assertEqual(rows[1]["main_contract"], "")
+            self.assertEqual(rows[1]["previous_main_contract"], "TA2701")
+            self.assertEqual(rows[1]["rollover"], "1")
+            self.assertEqual(rows[1]["rollover_observed_at"], "")
+            self.assertEqual(rows[1]["rollover_verified"], "true")
+            self.assertEqual(rows[2]["main_contract"], "TA2703")
+            self.assertEqual(rows[2]["rollover"], "0")
+            self.assertEqual(rows[3]["main_contract"], "TA2703")
+
+            second = apply_markers(state, root / "output")
+            self.assertEqual(second["daily_files_updated"], 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+
+    def test_historical_date_only_event_leaves_transition_day_minutes_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "output").mkdir()
+            state = root / "state.json"
+            state.write_text(json.dumps(make_historical_state()), encoding="utf-8")
+            path = root / "output" / "TA0_minute_bars.csv"
+            write_csv(path, ["symbol", "datetime", "open", "close"], [
+                {"symbol": "TA0", "datetime": "2026-12-16 09:01:00", "open": "10", "close": "11"},
+                {"symbol": "TA0", "datetime": "2026-12-16 14:59:00", "open": "11", "close": "12"},
+                {"symbol": "TA0", "datetime": "2026-12-17 09:01:00", "open": "12", "close": "13"},
+                {"symbol": "TA0", "datetime": "2026-12-17 12:39:00", "open": "13", "close": "14"},
+                {"symbol": "TA0", "datetime": "2026-12-17 12:40:00", "open": "14", "close": "15"},
+            ])
+
+            first = apply_markers(state, root / "output")
+            rows = read_csv(path)
+            self.assertEqual(first["minute_files_updated"], 1)
+            self.assertEqual(rows[0]["main_contract"], "")
+            self.assertEqual(rows[0]["rollover"], "")
+            self.assertEqual(rows[1]["main_contract"], "")
+            self.assertEqual(rows[1]["rollover"], "")
+            for row in rows[2:]:
+                self.assertEqual(row["main_contract"], "TA2703")
+                self.assertEqual(row["rollover"], "0")
+            snapshot = path.read_text(encoding="utf-8")
+            second = apply_markers(state, root / "output")
+            self.assertEqual(second["minute_files_updated"], 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), snapshot)
+
+    def test_historical_event_chain_must_match_baseline_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "output").mkdir()
+            state_data = make_historical_state()
+            state_data["contracts"]["TA0"] = "TA2705"
+            state = root / "state.json"
+            state.write_text(json.dumps(state_data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "历史换月事件链与首次基准合约不一致"):
+                apply_markers(state, root / "output")
+
 
     def test_rerun_is_idempotent_and_prices_are_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:
