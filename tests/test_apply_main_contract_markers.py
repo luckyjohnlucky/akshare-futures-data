@@ -73,7 +73,7 @@ class MainContractMarkerTests(unittest.TestCase):
             state.write_text(json.dumps(make_state()), encoding="utf-8")
             path = root / "output" / "RB0_minute_bars.csv"
             write_csv(path, ["symbol", "datetime", "close"], [
-                {"symbol": "RB0", "datetime": "2026-12-17 14:59:00", "close": "1"},
+                {"symbol": "RB0", "datetime": "2026-12-17 08:59:00", "close": "1"},
                 {"symbol": "RB0", "datetime": "2026-12-18 10:01:00", "close": "2"},
                 {"symbol": "RB0", "datetime": "2026-12-18 10:03:00", "close": "3"},
             ])
