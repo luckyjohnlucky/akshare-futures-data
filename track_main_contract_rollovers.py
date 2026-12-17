@@ -130,6 +130,28 @@ def find_contract_changes(
     ]
 
 
+def _exchange_symbol_matches(exchange: str, exchange_symbol: Any, sina_code: str) -> bool:
+    """Match official exchange symbols to Sina's full contract code.
+
+    CZCE publishes a three-digit year/month suffix (for example TA703),
+    while Sina publishes the four-digit year/month form (TA2703).
+    """
+    reported = str(exchange_symbol).strip().upper()
+    candidate = sina_code.strip().upper()
+    if reported == candidate:
+        return True
+    if exchange == "czce":
+        reported_match = re.fullmatch(r"([A-Z]+)(\d{3})", reported)
+        candidate_match = re.fullmatch(r"([A-Z]+)(\d{4})", candidate)
+        return bool(
+            reported_match
+            and candidate_match
+            and reported_match.group(1) == candidate_match.group(1)
+            and reported_match.group(2) == candidate_match.group(2)[-3:]
+        )
+    return False
+
+
 def _number(value: Any) -> float:
     try:
         return float(str(value).replace(",", "").strip())
@@ -187,7 +209,9 @@ def fetch_exchange_verification(
         for symbol, _old_code, new_code in exchange_changes:
             rows = [
                 row for row in latest_rows
-                if str(row.get("symbol", "")).upper() == new_code.upper()
+                if _exchange_symbol_matches(
+                    exchange, row.get("symbol", ""), new_code
+                )
             ]
             if len(rows) != 1:
                 raise ValueError(
@@ -205,6 +229,7 @@ def fetch_exchange_verification(
                 "source": EXCHANGE_SOURCE,
                 "market": MARKETS[exchange],
                 "trade_date": latest_date,
+                "exchange_contract": str(row["symbol"]).strip().upper(),
                 "volume": volume,
                 "open_interest": open_interest,
                 "check": "contract_present_with_positive_volume_and_open_interest",
