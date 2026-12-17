@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Apply confirmed Sina main-contract observations to continuous-series CSV bars.
 
-This annotates contract ownership only. It never changes OHLCV or infers
-historical contracts before the first observed baseline.
+This annotates contract ownership only and never changes OHLCV. Pre-baseline
+history remains unknown except where a date-only historical event is supported
+by paired published reports; no intraday time is inferred for such an event.
 """
 from __future__ import annotations
 
