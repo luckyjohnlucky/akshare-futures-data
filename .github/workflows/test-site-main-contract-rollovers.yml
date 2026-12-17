@@ -22,3 +22,8 @@ jobs:
           python-version: "3.12"
       - name: Run focused tests
         run: python -m unittest discover -s tests -p "test_site_main_contract_rollovers.py" -v
+      - name: Run collection workflow shell tests
+        run: |
+          TEST_TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEST_TMP_DIR"' EXIT
+          (cd "$TEST_TMP_DIR" && bash "$GITHUB_WORKSPACE/tests/test_workflow_collect.sh")
