@@ -78,6 +78,7 @@ Parallel execution safety: different symbols operate on different files, no race
 | `output/HC0_minute_bars.csv` | Hot Rolled Coil minute bars, merged and deduplicated by `(symbol, datetime)`, sorted by time ascending. |
 | `output/H11061_index_daily.csv` | 中证商品期货指数 daily bars, merged and deduplicated by `(symbol, trading_date)`, sorted by date ascending. No volume or open interest fields (index has no volume/open interest data) |
 | `output/H11061_minute_bars.csv` | 0-byte placeholder (index has no minute bars); not a data file |
+| `output/main_contract_site_state.json` | Last confirmed Sina main-contract codes for the nine products and exchange-verified rollover events detected by the NAS-triggered collection workflow. |
 | `output/minute_data_quality.jsonl` | Minute records excluded due to anomalies (e.g., `future_timestamp`) (global). **Note: this file does not currently exist** — its absence does not prove the filter never ran. |
 
 > Note: `output/H11061_daily_bars.csv` (the older daily-bars format) has been removed from Git tracking; the current index daily file is `output/H11061_index_daily.csv`.
@@ -154,11 +155,13 @@ python -m unittest discover -s tests -v
 
 All tests use temporary directories and Mocks, do not access the real network, do not read or write formal data files.
 
-## GitHub Workflow (Manual Trigger)
+## GitHub Workflow (NAS Scheduled Trigger)
 
-- Workflow: `.github/workflows/collect.yml`, trigger method is `workflow_dispatch` (manual).
-- Trigger: NAS manually issues GitHub Actions command to execute, no scheduled automatic trigger.
-- Concurrency control: `concurrency.group: pvc-collect-nine`, `cancel-in-progress: false`, avoids push conflicts caused by concurrent runs.
+- Workflow: `.github/workflows/collect.yml`, triggered by `workflow_dispatch`; NAS owns the schedule and sends the dispatch request for `main` with `inputs: { force: false }`.
+- Each NAS-triggered run first executes `fetch_pvc.py` for the existing minute/daily market-data collection, then executes `track_main_contract_rollovers.py` to read Sina main-contract codes and verify any detected change against the relevant exchange daily quotes.
+- The resulting `output/main_contract_site_state.json` is committed together with the collected market-data files. The standalone GitHub-scheduled rollover observer has been removed; rollover detection now runs only as part of the NAS-triggered collection workflow.
+- The `force` input is retained for NAS dispatch compatibility; collection continues to use the existing incremental fetch and deduplication behavior.
+- Concurrency control: `concurrency.group: pvc-collect-nine`, `cancel-in-progress: false`, avoids overlapping NAS-triggered collection runs.
 - Push: a single `git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"` after commit. The workflow does not run `git fetch` or `git rebase`, and has no push retry loop.
 
 ## Safety Conventions
