@@ -11,6 +11,7 @@ SYMBOLS = ("V0", "PP0", "L0", "TA0", "MA0", "SA0", "FG0", "RB0", "HC0")
 
 def make_state():
     contracts = {symbol: symbol[:-1] + "2705" for symbol in SYMBOLS}
+    contracts["RB0"] = "RB2709"
     return {
         "schema_version": 1,
         "baseline_observed_at": "2026-12-17T09:00:00+08:00",
