@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,7 @@ TZ = ZoneInfo("Asia/Shanghai")
 STATE_PATH = Path(__file__).resolve().parent / "output" / "main_contract_site_state.json"
 SOURCE = "Sina Finance main-contract list via AKShare futures_main_contract_sina"
 EXCHANGE_SOURCE = "Official exchange daily quotes via AKShare futures_daily"
+MAX_SINA_REQUEST_WORKERS = 3
 
 # Only the nine continuous products already maintained by this repository.
 EXCHANGES = {
@@ -79,15 +82,64 @@ def extract_main_contracts(exchange_frames: dict[str, Any]) -> dict[str, str]:
     return {symbol: result[symbol] for symbol in sorted(result)}
 
 
+def _fetch_sina_exchange_frame(ak_module: Any, exchange: str) -> Any:
+    """Fetch one exchange's Sina list and log its independent wall-clock time."""
+    started = time.perf_counter()
+    try:
+        frame = ak_module.futures_main_contract_sina(symbol=exchange)
+    except Exception:
+        LOGGER.exception(
+            "新浪主力请求失败：exchange=%s duration=%.2fs",
+            exchange,
+            time.perf_counter() - started,
+        )
+        raise
+    LOGGER.info(
+        "新浪主力请求完成：exchange=%s duration=%.2fs",
+        exchange,
+        time.perf_counter() - started,
+    )
+    return frame
+
+
 def fetch_current_main_contracts(ak_module: Any | None = None) -> dict[str, str]:
-    """Read the current main-contract lists from Sina for the three exchanges."""
+    """Fetch all three Sina exchange lists concurrently; require all to succeed."""
     if ak_module is None:
         import akshare as ak
         ak_module = ak
-    frames = {
-        exchange: ak_module.futures_main_contract_sina(symbol=exchange)
-        for exchange in EXCHANGES
-    }
+
+    started = time.perf_counter()
+    frames: dict[str, Any] = {}
+    failures: list[tuple[str, Exception]] = []
+    with ThreadPoolExecutor(
+        max_workers=MAX_SINA_REQUEST_WORKERS,
+        thread_name_prefix="sina-main",
+    ) as executor:
+        futures = {
+            executor.submit(_fetch_sina_exchange_frame, ak_module, exchange): exchange
+            for exchange in EXCHANGES
+        }
+        for future in as_completed(futures):
+            exchange = futures[future]
+            try:
+                frames[exchange] = future.result()
+            except Exception as exc:
+                failures.append((exchange, exc))
+
+    LOGGER.info(
+        "新浪主力并发请求结束：交易所=%d 成功=%d 失败=%d total_duration=%.2fs",
+        len(EXCHANGES),
+        len(frames),
+        len(failures),
+        time.perf_counter() - started,
+    )
+    if failures:
+        failed_exchanges = [exchange for exchange, _ in failures]
+        raise RuntimeError(
+            f"新浪主力列表请求失败，交易所={failed_exchanges}；拒绝使用不完整快照"
+        ) from failures[0][1]
+
+    # Extraction runs only after every exchange request has completed successfully.
     return extract_main_contracts(frames)
 
 
