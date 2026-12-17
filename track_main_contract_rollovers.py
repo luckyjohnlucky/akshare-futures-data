@@ -141,8 +141,8 @@ def _exchange_symbol_matches(exchange: str, exchange_symbol: Any, sina_code: str
     if reported == candidate:
         return True
     if exchange == "czce":
-        reported_match = re.fullmatch(r"([A-Z]+)(\\d{3})", reported)
-        candidate_match = re.fullmatch(r"([A-Z]+)(\\d{4})", candidate)
+        reported_match = re.fullmatch(r"([A-Z]+)(\d{3})", reported)
+        candidate_match = re.fullmatch(r"([A-Z]+)(\d{4})", candidate)
         return bool(
             reported_match
             and candidate_match
