@@ -5,8 +5,6 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas as pd
-
 from track_main_contract_rollovers import (
     EXPECTED,
     extract_main_contracts,
@@ -24,8 +22,21 @@ def sample_frames():
     }
 
 
+
 def sample_contracts(month="2701"):
     return {symbol: prefix + month for symbol, prefix in EXPECTED.items()}
+
+
+class FakeFrame:
+    def __init__(self, records):
+        self.records = records
+        self.empty = not records
+        self.columns = set(records[0]) if records else set()
+
+    def to_dict(self, orient="records"):
+        if orient != "records":
+            raise ValueError("unsupported orientation")
+        return self.records
 
 
 class MainContractSiteRolloverTests(unittest.TestCase):
@@ -99,7 +110,7 @@ class MainContractSiteRolloverTests(unittest.TestCase):
 
     def test_exchange_verification_rejects_inactive_contract(self):
         ak = Mock()
-        ak.futures_daily.return_value = pd.DataFrame([
+        ak.futures_daily.return_value = FakeFrame([
             {"symbol": "RB2705", "date": "20261216", "volume": 0, "open_interest": 100}
         ])
         with self.assertRaisesRegex(ValueError, "成交量或持仓量为零"):
@@ -109,7 +120,7 @@ class MainContractSiteRolloverTests(unittest.TestCase):
 
     def test_exchange_verification_accepts_active_contract_and_records_metrics(self):
         ak = Mock()
-        ak.futures_daily.return_value = pd.DataFrame([
+        ak.futures_daily.return_value = FakeFrame([
             {"symbol": "RB2705", "date": "20261216", "volume": 123, "open_interest": 456}
         ])
         result = fetch_exchange_verification(
