@@ -1,0 +1,45 @@
+name: Observe website main-contract rollovers
+
+on:
+  schedule:
+    # Every 30 minutes during China futures day and night sessions (UTC).
+    - cron: "0,30 1-7,13-15 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-main-contract-rollover
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install data source
+        run: python -m pip install -r requirements.txt
+
+      - name: Compare current website main contracts
+        run: python track_main_contract_rollovers.py
+
+      - name: Commit only changed rollover state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add output/main_contract_site_state.json
+          if git diff --cached --quiet; then
+            echo "No website main-contract change; no commit needed."
+          else
+            git commit -m "data: record observed main-contract rollover"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          fi
