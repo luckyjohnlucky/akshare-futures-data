@@ -1,4 +1,4 @@
-﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 L0,塑料连续,2026-10-29 21:13:00,9354,9358,9347,9352,2356,457213,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480852+08:00,,
 L0,塑料连续,2026-10-29 21:14:00,9360,9363,9354,9358,2302,457262,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480852+08:00,,
 L0,塑料连续,2026-10-29 21:15:00,9359,9363,9357,9357,1549,457313,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480852+08:00,,
@@ -13283,3 +13283,4 @@ L0,塑料连续,2026-12-23 10:12:00,8252,8253,8249,8252,361,365171,AKShare futur
 L0,塑料连续,2026-12-23 10:13:00,8252,8253,8232,8235,1512,364797,AKShare futures_zh_min_sina,2026-12-23T10:15:31.933303+08:00,L2705,0
 L0,塑料连续,2026-12-23 10:14:00,8235,8240,8235,8236,441,364734,AKShare futures_zh_min_sina,2026-12-23T10:15:31.933303+08:00,L2705,0
 L0,塑料连续,2026-12-23 10:15:00,8236,8237,8231,8233,589,364582,AKShare futures_zh_min_sina,2026-12-23T10:15:31.933303+08:00,L2705,0
+L0,塑料连续,2026-12-23 10:31:00,8227,8229,8223,8223,311,364557,AKShare futures_zh_min_sina,2026-12-23T10:30:21.665745+08:00,L2705,0
