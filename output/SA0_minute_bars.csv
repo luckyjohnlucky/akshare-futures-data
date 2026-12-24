@@ -1,4 +1,4 @@
-﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 SA0,纯碱连续,2026-10-29 21:13:00,985,986,985,985,2750,1221687,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.967360+08:00,,
 SA0,纯碱连续,2026-10-29 21:14:00,985,986,984,985,9371,1221937,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.967360+08:00,,
 SA0,纯碱连续,2026-10-29 21:15:00,984,985,983,984,12092,1219462,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.967360+08:00,,
@@ -13780,4 +13780,5 @@ SA0,纯碱连续,2026-12-24 14:55:00,1027,1028,1026,1027,5290,1027867,AKShare fu
 SA0,纯碱连续,2026-12-24 14:56:00,1028,1028,1027,1028,1870,1028036,AKShare futures_zh_min_sina,2026-12-24T14:55:34.276256+08:00,SA2705,0
 SA0,纯碱连续,2026-12-24 14:57:00,1027,1028,1027,1028,1206,1028500,AKShare futures_zh_min_sina,2026-12-24T15:00:19.683784+08:00,SA2705,0
 SA0,纯碱连续,2026-12-24 14:58:00,1027,1028,1027,1027,1534,1028459,AKShare futures_zh_min_sina,2026-12-24T15:00:19.683784+08:00,SA2705,0
-SA0,纯碱连续,2026-12-24 14:59:00,1027,1028,1027,1028,1585,1028306,AKShare futures_zh_min_sina,2026-12-24T15:00:19.683784+08:00,SA2705,0
+SA0,纯碱连续,2026-12-24 14:59:00,1027,1028,1027,1027,1386,1027939,AKShare futures_zh_min_sina,2026-12-24T15:00:19.683784+08:00,SA2705,0
+SA0,纯碱连续,2026-12-24 15:00:00,1028,1028,1027,1027,9685,1025820,AKShare futures_zh_min_sina,2026-12-24T15:10:26.631632+08:00,SA2705,0
