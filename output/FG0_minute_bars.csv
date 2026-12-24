@@ -1,4 +1,4 @@
-symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 FG0,玻璃连续,2026-10-29 21:13:00,864,866,864,866,9307,1436331,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.505014+08:00,,
 FG0,玻璃连续,2026-10-29 21:14:00,865,866,864,864,5335,1436773,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.505014+08:00,,
 FG0,玻璃连续,2026-10-29 21:15:00,865,865,864,864,7296,1437667,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.505014+08:00,,
@@ -13668,4 +13668,4 @@ FG0,玻璃连续,2026-12-24 11:27:00,907,908,906,907,67,1041884,AKShare futures_
 FG0,玻璃连续,2026-12-24 11:28:00,906,907,906,906,11,1042113,AKShare futures_zh_min_sina,2026-12-24T11:30:35.662166+08:00,FG2703,0
 FG0,玻璃连续,2026-12-24 11:29:00,906,907,904,905,1248,1038995,AKShare futures_zh_min_sina,2026-12-24T11:30:35.662166+08:00,FG2703,0
 FG0,玻璃连续,2026-12-24 11:30:00,904,905,903,904,699,1037333,AKShare futures_zh_min_sina,2026-12-24T11:30:35.662166+08:00,FG2703,0
-FG0,玻璃连续,2026-12-24 13:31:00,904,904,903,904,1680,1036630,AKShare futures_zh_min_sina,2026-12-24T13:30:27.730031+08:00,FG2703,0
+FG0,玻璃连续,2026-12-24 13:31:00,904,905,903,904,980,1035437,AKShare futures_zh_min_sina,2026-12-24T13:30:27.730031+08:00,FG2703,0
