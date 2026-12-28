@@ -1,4 +1,4 @@
-symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 V0,PVC连续,2026-10-26 21:09:00,5120,5125,5112,5114,13635,1069956,AKShare futures_zh_minute_sina,2026-10-29T16:11:24.935834+08:00,,
 V0,PVC连续,2026-10-26 21:10:00,5113,5116,5095,5095,18715,1068583,AKShare futures_zh_minute_sina,2026-10-29T16:11:24.935834+08:00,,
 V0,PVC连续,2026-10-26 21:11:00,5096,5111,5096,5102,19796,1068541,AKShare futures_zh_minute_sina,2026-10-29T16:11:24.935834+08:00,,
@@ -15501,4 +15501,4 @@ V0,PVC连续,2026-12-28 14:47:00,5288,5294,5288,5293,4026,887088,AKShare futures
 V0,PVC连续,2026-12-28 14:48:00,5293,5294,5291,5292,2637,887259,AKShare futures_zh_min_sina,2026-12-28T14:50:36.627785+08:00,V2705,0
 V0,PVC连续,2026-12-28 14:49:00,5293,5294,5292,5294,52,887473,AKShare futures_zh_min_sina,2026-12-28T14:50:36.627785+08:00,V2705,0
 V0,PVC连续,2026-12-28 14:50:00,5294,5298,5294,5296,8,888242,AKShare futures_zh_min_sina,2026-12-28T14:50:36.627785+08:00,V2705,0
-V0,PVC连续,2026-12-28 14:51:00,5295,5296,5294,5295,914,888335,AKShare futures_zh_min_sina,2026-12-28T14:50:36.627785+08:00,V2705,0
+V0,PVC连续,2026-12-28 14:51:00,5295,5296,5293,5293,411,888519,AKShare futures_zh_min_sina,2026-12-28T14:50:36.627785+08:00,V2705,0
