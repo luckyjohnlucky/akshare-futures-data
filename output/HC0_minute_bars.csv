@@ -1,4 +1,4 @@
-﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 HC0,热卷连续,2026-10-29 21:05:00,3191,3191,3187,3189,4603,1755806,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.488965+08:00,,
 HC0,热卷连续,2026-10-29 21:06:00,3189,3190,3188,3188,3043,1755203,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.488965+08:00,,
 HC0,热卷连续,2026-10-29 21:07:00,3188,3189,3187,3189,2867,1753763,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.488965+08:00,,
@@ -14474,3 +14474,4 @@ HC0,热卷连续,2026-12-28 14:57:00,3112,3112,3111,3112,1007,1673478,AKShare fu
 HC0,热卷连续,2026-12-28 14:58:00,3112,3113,3111,3112,1534,1673594,AKShare futures_zh_min_sina,2026-12-28T15:05:18.695302+08:00,HC2705,0
 HC0,热卷连续,2026-12-28 14:59:00,3112,3112,3111,3112,1921,1673866,AKShare futures_zh_min_sina,2026-12-28T15:05:18.695302+08:00,HC2705,0
 HC0,热卷连续,2026-12-28 15:00:00,3112,3112,3112,3112,0,1673680,AKShare futures_zh_min_sina,2026-12-28T15:05:18.695302+08:00,HC2705,0
+HC0,热卷连续,2026-12-28 21:01:00,3109,3114,3109,3111,3075,1676653,AKShare futures_zh_min_sina,2026-12-28T21:00:37.722020+08:00,HC2705,0
