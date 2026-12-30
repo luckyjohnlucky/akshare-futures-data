@@ -1,4 +1,4 @@
-﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 TA0,PTA连续,2026-10-29 21:13:00,6574,6576,6554,6558,12610,1059728,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480428+08:00,,
 TA0,PTA连续,2026-10-29 21:14:00,6562,6568,6560,6564,4626,1060297,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480428+08:00,,
 TA0,PTA连续,2026-10-29 21:15:00,6564,6566,6560,6562,4455,1060335,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.480428+08:00,,
@@ -15162,3 +15162,4 @@ TA0,PTA连续,2026-12-30 14:57:00,5862,5864,5860,5860,786,963327,AKShare futures
 TA0,PTA连续,2026-12-30 14:58:00,5860,5862,5860,5862,1010,963203,AKShare futures_zh_min_sina,2026-12-30T15:05:50.033657+08:00,TA2703,0
 TA0,PTA连续,2026-12-30 14:59:00,5862,5862,5858,5862,2489,962836,AKShare futures_zh_min_sina,2026-12-30T15:05:50.033657+08:00,TA2703,0
 TA0,PTA连续,2026-12-30 15:00:00,5860,5864,5858,5862,3328,962072,AKShare futures_zh_min_sina,2026-12-30T15:05:50.033657+08:00,TA2703,0
+TA0,PTA连续,2026-12-30 21:01:00,5820,5822,5812,5820,1187,963494,AKShare futures_zh_min_sina,2026-12-30T21:00:28.007858+08:00,TA2703,0
