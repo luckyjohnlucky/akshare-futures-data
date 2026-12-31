@@ -1,4 +1,4 @@
-﻿symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
+symbol,name,datetime,open,high,low,close,volume,open_interest,source,collected_at,main_contract,rollover
 RB0,螺纹钢连续,2026-10-29 21:13:00,3046,3046,3044,3045,3792,1746192,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.641868+08:00,,
 RB0,螺纹钢连续,2026-10-29 21:14:00,3044,3045,3043,3044,4020,1746442,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.641868+08:00,,
 RB0,螺纹钢连续,2026-10-29 21:15:00,3044,3046,3044,3045,3757,1745941,AKShare futures_zh_minute_sina,2026-11-03T18:43:19.641868+08:00,,
@@ -15353,3 +15353,4 @@ RB0,螺纹钢连续,2026-12-31 10:12:00,2949,2952,2948,2950,15325,1902465,AKShar
 RB0,螺纹钢连续,2026-12-31 10:13:00,2950,2952,2950,2950,7389,1901803,AKShare futures_zh_min_sina,2026-12-31T10:20:30.002332+08:00,RB2705,0
 RB0,螺纹钢连续,2026-12-31 10:14:00,2950,2951,2947,2947,5002,1900500,AKShare futures_zh_min_sina,2026-12-31T10:20:30.002332+08:00,RB2705,0
 RB0,螺纹钢连续,2026-12-31 10:15:00,2947,2948,2946,2947,5217,1900256,AKShare futures_zh_min_sina,2026-12-31T10:20:30.002332+08:00,RB2705,0
+RB0,螺纹钢连续,2026-12-31 10:31:00,2946,2948,2945,2947,475,1899742,AKShare futures_zh_min_sina,2026-12-31T10:30:35.426985+08:00,RB2705,0
